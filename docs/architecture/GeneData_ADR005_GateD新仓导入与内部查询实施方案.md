@@ -12,7 +12,7 @@ supersedes: null
 
 Gate D 只完成两项开发能力：新仓批次导入、受权内部查询，并据此完成 ADR-005 第二阶段代码收口。
 
-当前 **D0-D3 本地开发、独立评审、修复和本地验证已完成**，待独立提交、推送和远程 CI。没有生产部署、旧数据迁移、正式 API、前端切换或旧表删除。
+当前 **D0-D3 的开发、独立评审、修复、提交、推送和远程 CI 已完成**。Gate D 交付 commit 为 `33dfb97`；GitHub Actions `GeneData CI #51` 已成功完成 Django checks and tests 与 Frontend behavior and build。没有生产部署、旧数据迁移、正式 API、前端切换或旧表删除。
 
 ## 2. 不可越过的边界
 
@@ -85,13 +85,13 @@ Gate D 只完成两项开发能力：新仓批次导入、受权内部查询，�
 
 已新增唯一内部查询 service，授权过滤先于筛选和分页，并对文件、Context、正反向资产关系逐项重新授权。首轮安全评审发现并修复匿名访问公开 released 资产时返回完整 metadata 的问题，现按 Profile `public_metadata_fields` 投影；最终独立评审未再发现阻断问题。D1+D2 目标回归 14 项通过；完整 `files` 测试 602 项通过、2 项按环境跳过。尚未增加 API、URL 或前端入口。
 
-### D3：阶段二收口（本地完成，待独立交付和远程 CI）
+### D3：阶段二收口（开发与 CI 收口完成，生产尚未部署）
 
 - 运行目标测试、完整 `files` 测试、Django check、migration 漂移检查和前端 CI 基线。
 - 独立评审导入事务、授权、路径、校验值、幂等和旧表 SQL 边界。
 - 更新活动文档并记录“本地/CI 完成、生产未部署”；提交、推送和远程 CI 需用户另行明确授权。
 
-D3 本地收口评审记录见 `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md`。后端完整测试、Django/migration/生产设置检查、前端行为测试与构建均已完成；本地结果不能替代远程 MySQL 8.0 CI。
+D3 收口评审记录见 `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md`。后端完整测试、Django/migration/生产设置检查、前端行为测试与构建均已完成；Gate D 已通过 commit `33dfb97` 独立提交并推送，远程 `GeneData CI #51` 成功。该结果只表示开发与 CI 收口，不代表生产部署。
 
 ## 7. 明确不在 Gate D 完成的事项
 

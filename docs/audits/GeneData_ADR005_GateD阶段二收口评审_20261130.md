@@ -10,7 +10,7 @@ supersedes: null
 
 ## 1. 结论
 
-Gate D 的 D0-D3 本地开发、独立评审、修复和本地验证已完成，可以进入独立提交、推送和远程 CI 阶段。
+Gate D 的 D0-D3 开发、独立评审、修复和验证已完成，并已通过 commit `33dfb97` 独立提交、推送。GitHub Actions `GeneData CI #51` 已在该 commit 成功完成 Django checks and tests 与 Frontend behavior and build。因此 ADR-005 第二阶段已完成开发与 CI 收口。
 
 本结论不表示生产完成：没有执行生产 migration、部署、真实数据导入、真实 Nginx 验收、旧表删除、正式 API 或前端切换。
 
@@ -63,15 +63,25 @@ Gate D 的 D0-D3 本地开发、独立评审、修复和本地验证已完成，
 
 生产设置检查首次因本机不存在生产固定日志目录而未进入 Django 检查；将 `GENEDATA_LOG_PATH` 指向本机临时文件后按 CI 方式重跑并通过。没有修改生产设置。
 
-## 5. 仍未完成
+## 5. 远程交付证据
 
-- 本次 Gate D 文件尚未独立提交、推送或运行远程 CI；
+| 项目 | 结果 |
+| --- | --- |
+| Gate D 独立提交 | `33dfb97` |
+| 远程分支 | `feature/external-tool-data-api-v1` |
+| GitHub Actions | `GeneData CI #51` |
+| Django checks and tests | 成功 |
+| Frontend behavior and build | 成功 |
+| CI 总状态 | Success |
+
+## 6. 仍未完成
+
 - 没有在隔离 MySQL 8.0 之外执行生产数据验收；
 - 没有生产部署、migration 部署或回滚演练；
 - 正式 API 和前端切换属于后续阶段；
 - 旧命令和旧表仍保留，退役必须经过后续调用审计和独立正向 migration；
 - 用户工作区中的开发流程文档、实验材料、构建/临时目录和生产清单未纳入 Gate D。
 
-## 6. 下一 Gate
+## 7. 下一 Gate
 
-仅暂存 Gate D 的代码、测试和治理文档，进行独立提交并推送；远程 CI 成功后，才可把 ADR-005 第二阶段记录为“开发与 CI 收口”。生产 Gate 必须另行批准。
+ADR-005 第二阶段已记录为“开发与 CI 收口完成，生产尚未部署”。后续进入下一阶段前应重新核对 active ADR、阶段边界和调用面；任何生产 Gate、旧表删除或正式 API/前端切换必须另行批准。

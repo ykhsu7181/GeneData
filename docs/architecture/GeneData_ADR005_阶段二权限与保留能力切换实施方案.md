@@ -213,7 +213,7 @@ P0 已基于 commit `1de5530a3328b4248512a09b24241c41c87024a6` 形成活动处�
 - 本地 MySQL 8.0 完整 `files` 套件 568 项通过、1 项跳过；
 - `manage.py check` 通过，`makemigrations --check --dry-run files` 显示无变化，禁止旧依赖扫描无命中。
 
-本地评审未发现授权放宽或阶段越界。Gate A 的独立提交、推送和远程 CI 尚未执行，因此当前状态是“本地实施与评审通过，待独立交付验证”，不是生产完成。
+本地评审未发现授权放宽或阶段越界。Gate A 后续已完成独立提交、推送和远程 CI；这只表示开发与 CI 验证完成，不是生产完成。
 
 ## 8. Gate B：DataFile 访问与受控交付切换
 
@@ -376,11 +376,11 @@ Gate C 已通过独立提交 `550233f6d0ebe4312cfbf1063661114ff2cff3a4` 推送�
 - 导入和查询运行时无 Dataset/FileRelation/旧专业实体 SQL；
 - Gate D 独立评审、提交并推送。
 
-### 10.4 Gate D 本地收口状态（2026-11-30）
+### 10.4 Gate D 开发与 CI 收口状态（2026-11-30）
 
 Gate D 的 D0-D3 本地开发、独立评审、修复和本地验证已完成：新仓唯一批次入口不再调用旧 manifest 编排，内部查询先授权后分页并逐节点重验。完整 `files` 测试 602 项通过、2 项按环境跳过；前端行为测试 177 项通过且生产构建成功；Django check、migration 漂移和生产设置 ERROR 门槛检查通过。详细证据见 `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md`。
 
-Gate D 尚未独立提交、推送或完成远程 MySQL 8.0 CI，也未进行生产部署、真实数据导入、旧表删除或正式 API/前端切换。因此阶段二当前状态是“本地收口完成，待独立交付和远程 CI”，不是生产完成。
+Gate D 已通过 commit `33dfb97` 独立提交并推送；GitHub Actions `GeneData CI #51` 已在该 commit 成功完成 Django checks and tests 与 Frontend behavior and build。因此 ADR-005 第二阶段当前状态为“开发与 CI 收口完成，生产尚未部署”。尚未进行生产 migration、部署、真实数据导入、旧表删除或正式 API/前端切换，不能描述为生产完成。
 
 ## 11. 建议文件影响范围
 
