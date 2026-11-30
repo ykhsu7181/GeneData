@@ -56,7 +56,7 @@ def validate_ready_annotation_index(feature_index, service_file):
 
 
 def build_annotation_index_for_target(
-    *, target_lookup, target_defaults, source_file, force=False, batch_size=2000
+    *, target_lookup, source_file, force=False, batch_size=2000
 ):
     try:
         source_stat = os.stat(source_file.file_path)
@@ -77,7 +77,6 @@ def build_annotation_index_for_target(
         return existing, False
 
     defaults = {
-        **target_defaults,
         "source_file": source_file,
         "source_file_size": source_stat.st_size,
         "source_file_mtime_ns": source_stat.st_mtime_ns,

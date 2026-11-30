@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.core.exceptions import FieldDoesNotExist
 from django.test import TestCase
 from django.utils import timezone
 
@@ -7,16 +8,25 @@ from files.models import DataAccessToken, DataFile
 
 
 class DataAccessModelTests(TestCase):
-    def test_datafile_defaults_are_fail_closed(self):
+    def test_datafile_keeps_availability_guard_and_removes_legacy_policy_fields(self):
         data_file = DataFile.objects.create(
             file_code='DF_ACCESS_DEFAULTS',
             file_name='defaults.fasta',
             file_path='/not/published/defaults.fasta',
         )
 
-        self.assertEqual(data_file.access_level, DataFile.ACCESS_LEVEL_INHERITED)
-        self.assertEqual(data_file.publication_status, DataFile.PUBLICATION_DRAFT)
+        self.assertEqual(data_file.availability_status, DataFile.AVAILABILITY_BLOCKED)
         self.assertIsNone(data_file.content_version)
+        for field_name in (
+            'dataset',
+            'access_level',
+            'publication_status',
+            'published_at',
+            'published_by',
+        ):
+            with self.subTest(field_name=field_name):
+                with self.assertRaises(FieldDoesNotExist):
+                    DataFile._meta.get_field(field_name)
 
     def test_content_version_uses_verified_sha256_shape(self):
         digest = 'a' * 64

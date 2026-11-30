@@ -222,7 +222,6 @@ class Sample(models.Model):
 class Project(models.Model):
     project_code = models.CharField(max_length=100, unique=True, db_index=True)
     project_name = models.CharField(max_length=255, blank=True, null=True)
-    owner = models.CharField(max_length=255, blank=True, null=True)
     status = models.CharField(max_length=100, blank=True, null=True)
     description = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1356,26 +1355,6 @@ class Annotation(models.Model):
 
 
 class DataFile(models.Model):
-    ACCESS_LEVEL_INHERITED = 'inherited'
-    ACCESS_LEVEL_PRIVATE = 'private'
-    ACCESS_LEVEL_INTERNAL = 'internal'
-    ACCESS_LEVEL_PUBLIC = 'public'
-    ACCESS_LEVEL_CHOICES = [
-        (ACCESS_LEVEL_INHERITED, 'Inherited'),
-        (ACCESS_LEVEL_PRIVATE, 'Private'),
-        (ACCESS_LEVEL_INTERNAL, 'Internal'),
-        (ACCESS_LEVEL_PUBLIC, 'Public'),
-    ]
-    PUBLICATION_DRAFT = 'draft'
-    PUBLICATION_APPROVED = 'approved'
-    PUBLICATION_RELEASED = 'released'
-    PUBLICATION_WITHDRAWN = 'withdrawn'
-    PUBLICATION_STATUS_CHOICES = [
-        (PUBLICATION_DRAFT, 'Draft'),
-        (PUBLICATION_APPROVED, 'Approved'),
-        (PUBLICATION_RELEASED, 'Released'),
-        (PUBLICATION_WITHDRAWN, 'Withdrawn'),
-    ]
     AVAILABILITY_AVAILABLE = 'available'
     AVAILABILITY_QUARANTINED = 'quarantined'
     AVAILABILITY_BLOCKED = 'blocked'
@@ -1388,13 +1367,6 @@ class DataFile(models.Model):
     ]
 
     file_code = models.CharField(max_length=100, unique=True, db_index=True)
-    dataset = models.ForeignKey(
-        'Dataset',
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name='data_files',
-    )
     file_type = models.ForeignKey(
         FileType,
         on_delete=models.PROTECT,
@@ -1414,26 +1386,6 @@ class DataFile(models.Model):
         choices=AVAILABILITY_STATUS_CHOICES,
         default=AVAILABILITY_BLOCKED,
         db_index=True,
-    )
-    access_level = models.CharField(
-        max_length=20,
-        choices=ACCESS_LEVEL_CHOICES,
-        default=ACCESS_LEVEL_INHERITED,
-        db_index=True,
-    )
-    publication_status = models.CharField(
-        max_length=20,
-        choices=PUBLICATION_STATUS_CHOICES,
-        default=PUBLICATION_DRAFT,
-        db_index=True,
-    )
-    published_at = models.DateTimeField(blank=True, null=True)
-    published_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        blank=True,
-        null=True,
-        related_name='published_data_files',
     )
     description = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1573,19 +1525,10 @@ class AnnotationFeatureIndex(models.Model):
         (STATUS_FAILED, 'Failed'),
     ]
 
-    annotation = models.OneToOneField(
-        'Annotation',
-        on_delete=models.CASCADE,
-        related_name='feature_index',
-        blank=True,
-        null=True,
-    )
     annotation_asset = models.OneToOneField(
         'DataAsset',
         on_delete=models.CASCADE,
         related_name='annotation_feature_index',
-        blank=True,
-        null=True,
     )
     source_file = models.ForeignKey(
         'DataFile', on_delete=models.PROTECT, related_name='annotation_feature_indexes'
@@ -1604,15 +1547,6 @@ class AnnotationFeatureIndex(models.Model):
 
     class Meta:
         db_table = 'annotation_feature_index'
-        constraints = [
-            models.CheckConstraint(
-                check=(
-                    Q(annotation__isnull=False, annotation_asset__isnull=True)
-                    | Q(annotation__isnull=True, annotation_asset__isnull=False)
-                ),
-                name='annotation_index_single_target',
-            ),
-        ]
 
 
 class AnnotationFeature(models.Model):

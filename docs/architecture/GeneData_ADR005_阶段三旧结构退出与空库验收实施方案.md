@@ -144,6 +144,10 @@ Gate B 为每个候选建立删除卡片，至少记录：
 
 Gate B 只能批准删除批次，不能把所有候选合并成一个破坏性 migration。
 
+#### Gate B 当前状态（2026-11-30）
+
+G5 删除附录和独立评审已经基于 commit `1a1798b` 编写完成，四个候选批次的外键依赖、替代事实来源、测试处置和恢复边界已经明确。用户于 2026-11-30 正式批准其中的 C1；C2-C4 仍未批准，不能把 C1 批准扩大为全部删除授权。
+
 ### Gate C：正向 schema 退出
 
 Gate C 按依赖顺序分批实施，每批独立评审、migration、测试、提交和回滚说明。建议顺序如下，但最终以 Gate B 删除附录为准：
@@ -154,6 +158,10 @@ Gate C 按依赖顺序分批实施，每批独立评审、migration、测试、�
 4. **C4 旧 Token 退出**：在所有旧 API、认证、throttle、命令和测试调用为零后，独立删除 `DataAccessToken`。
 
 每批 migration 必须是新的正向 migration；禁止修改 `0001` 至当前历史 migration。migration 不读取生产数据、网络或未版本化文件，也不执行旧数据回填。
+
+#### Gate C1 当前状态（2026-11-30）
+
+C1 已获正式批准并完成本地实现：新增正向 migration `0033_phase3_c1_remove_transitional_fields`，移除 `AnnotationFeatureIndex.annotation`、`DataFile.dataset`、DataFile 旧授权/发布字段和 `Project.owner`，同时把 `annotation_asset` 收紧为必填目标。migration 在删除前拒绝任何缺少 `annotation_asset` 的旧索引记录，不执行隐式回填。Django check、migration 漂移检查、42 项定向测试和 240 项 `files` 全量测试已通过；开发和生产数据库均未应用该 migration，独立提交、推送和远程 CI 尚未进行。
 
 Gate C 完成标准：当前 model 与目标 schema 一致，活动代码扫描只允许历史 migration、文档和明确归档证据出现旧名称。
 

@@ -87,7 +87,6 @@ def build_annotation_asset_feature_index(
     )
     return build_annotation_index_for_target(
         target_lookup={"annotation_asset": annotation_asset},
-        target_defaults={"annotation": None},
         source_file=source_file,
         force=force,
         batch_size=batch_size,

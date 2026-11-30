@@ -2,6 +2,7 @@ import threading
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import FieldDoesNotExist
 from django.db import IntegrityError, close_old_connections, transaction
 from django.test import TestCase, TransactionTestCase
 
@@ -30,14 +31,17 @@ class ProjectServiceTests(TestCase):
         self.project = create_project(
             creator=self.owner,
             project_code="PROJECT_SERVICE_TEST",
-            owner="legacy-value-must-not-authorize",
         )
 
     def test_create_project_atomically_registers_creator_as_owner(self):
         self.assertEqual(get_project_role(project=self.project, user=self.owner), "owner")
         self.assertEqual(self.project.memberships.count(), 1)
 
-    def test_role_matrix_uses_membership_not_legacy_owner_string(self):
+    def test_legacy_owner_field_is_removed(self):
+        with self.assertRaises(FieldDoesNotExist):
+            Project._meta.get_field("owner")
+
+    def test_role_matrix_uses_project_membership(self):
         add_project_member(project=self.project, actor=self.owner, user=self.manager, role="manager", reason="appoint manager")
         add_project_member(project=self.project, actor=self.owner, user=self.contributor, role="contributor")
         add_project_member(project=self.project, actor=self.manager, user=self.viewer, role="viewer")

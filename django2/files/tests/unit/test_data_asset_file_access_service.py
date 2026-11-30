@@ -298,29 +298,6 @@ class DataAssetFileAccessServiceTests(TestCase):
         self.assertEqual(owner.reason, "asset_selection_required")
         self.assertEqual(nonmember_private.reason, "file_not_available")
 
-    def test_legacy_access_and_publication_fields_do_not_grant_or_deny(self):
-        data_file = self.create_file(
-            "FILE_GATE_B_LEGACY_FIELDS",
-            access_level=DataFile.ACCESS_LEVEL_PRIVATE,
-            publication_status=DataFile.PUBLICATION_DRAFT,
-            published_at=None,
-        )
-        self.add_membership(self.public_asset, data_file)
-
-        allowed = resolve_data_asset_file_content_access(
-            self.public_asset, data_file, roots=self.roots
-        )
-        data_file.access_level = DataFile.ACCESS_LEVEL_PUBLIC
-        data_file.publication_status = DataFile.PUBLICATION_RELEASED
-        data_file.published_at = timezone.now()
-        data_file.availability_status = DataFile.AVAILABILITY_BLOCKED
-        denied = resolve_data_asset_file_content_access(
-            self.public_asset, data_file, roots=self.roots
-        )
-
-        self.assertTrue(allowed.allowed)
-        self.assertEqual(denied.reason, "file_not_available")
-
     def test_controlled_response_omits_checksum_and_absolute_path(self):
         data_file = self.create_file("FILE_GATE_B_RESPONSE")
         self.add_membership(self.public_asset, data_file)

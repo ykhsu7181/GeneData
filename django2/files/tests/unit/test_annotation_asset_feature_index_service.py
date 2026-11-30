@@ -94,7 +94,7 @@ class AnnotationAssetFeatureIndexServiceTests(TestCase):
             created_by=self.user,
         )
 
-    def test_builds_new_index_without_legacy_annotation(self):
+    def test_builds_index_for_annotation_asset(self):
         source_file = self.create_gff("FILE_GATE_C_ANNOTATION")
         self.add_gff(self.annotation_asset, source_file)
 
@@ -106,7 +106,6 @@ class AnnotationAssetFeatureIndexServiceTests(TestCase):
 
         self.assertTrue(changed)
         self.assertEqual(feature_index.annotation_asset, self.annotation_asset)
-        self.assertIsNone(feature_index.annotation_id)
         self.assertEqual(feature_index.source_file, source_file)
         self.assertEqual(feature_index.feature_count, 1)
         self.assertEqual(feature_index.chromosomes, ["chr1"])
