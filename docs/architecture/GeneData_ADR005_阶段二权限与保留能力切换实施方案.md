@@ -337,7 +337,7 @@ Gate C 的代码层 C0-C4 已在本地完成并通过本轮评审：
 - 旧 Assembly/Annotation config/status/location URL 仍为 legacy，没有添加 DataAsset fallback。其 FileRelation 生成的旧 browser URL 不再能绕过新资产授权；正式新 URL 与前端接入仍属于阶段四，因此 Gate C 代码不得单独部署到生产；
 - 首轮独立交付评审发现并阻断了写权限、released 资产直接写成员、DataFile 身份覆盖、输出根和文件补偿四类问题；修复后新增 owner/manager、viewer、Profile 角色、状态、身份冲突、目录越界和登记失败恢复回归。Gate C 目标回归 60 项通过；完整 `files` 测试 600 项通过、2 项按环境跳过；`manage.py check` 通过，`makemigrations --check --dry-run files` 无漂移，`git diff --check` 无空白错误。最终独立评审未再发现阻断交付的问题。
 
-Gate C 尚未完成独立提交、推送和远程 CI，也未执行生产 migration、部署、真实 Nginx HEAD/Range 验收或真实数据验收。因此当前状态是“本地代码实施与评审通过，待独立交付验证”，不是生产完成。
+Gate C 已通过独立提交 `550233f6d0ebe4312cfbf1063661114ff2cff3a4` 推送到远程分支；远程 GeneData CI 已成功完成 Django checks and tests 与 Frontend behavior and build。Gate C 未执行生产 migration、部署、真实 Nginx HEAD/Range 验收或真实数据验收，因此不是生产完成。
 
 ## 10. Gate D：新仓导入、内部查询与阶段二收口
 
@@ -375,6 +375,12 @@ Gate C 尚未完成独立提交、推送和远程 CI，也未执行生产 migrat
 - 内部查询权限矩阵、分页、反向关系和 ExternalIdentifier 查询通过；
 - 导入和查询运行时无 Dataset/FileRelation/旧专业实体 SQL；
 - Gate D 独立评审、提交并推送。
+
+### 10.4 Gate D 本地收口状态（2026-11-30）
+
+Gate D 的 D0-D3 本地开发、独立评审、修复和本地验证已完成：新仓唯一批次入口不再调用旧 manifest 编排，内部查询先授权后分页并逐节点重验。完整 `files` 测试 602 项通过、2 项按环境跳过；前端行为测试 177 项通过且生产构建成功；Django check、migration 漂移和生产设置 ERROR 门槛检查通过。详细证据见 `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md`。
+
+Gate D 尚未独立提交、推送或完成远程 MySQL 8.0 CI，也未进行生产部署、真实数据导入、旧表删除或正式 API/前端切换。因此阶段二当前状态是“本地收口完成，待独立交付和远程 CI”，不是生产完成。
 
 ## 11. 建议文件影响范围
 

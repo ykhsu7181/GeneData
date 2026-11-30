@@ -1,456 +1,332 @@
 import csv
-import io
-import os
-from contextlib import contextmanager
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from django.core.management import call_command
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from files.models import Accession, Annotation, Assembly, Dataset, FileType, Sample
-from files.services.file_write_service import (
-    create_or_get_datafile_from_path,
-    create_or_get_file_relation,
+from files.models import ContextEntity, DataAsset, DataFile, ExternalIdentifier, Project
+from files.services.context_service import create_context, create_context_relation
+from files.services.data_asset_registry_service import load_data_asset_registry
+from files.services.data_asset_service import (
+    AssetContextInput, AssetFileInput, AssetRelationInput, create_data_asset,
 )
+from files.services.external_identifier_service import add_external_identifier
+from files.services.file_write_service import create_or_get_datafile_from_path
 from files.services.import_log_service import current_code_commit
 from files.services.ingestion.batch import (
-    load_batch_config,
-    resolve_batch_file,
-    sha256_file,
-    validate_batch,
+    MANIFEST_ORDER, digest_file, load_batch_config, load_manifests, parse_bool,
+    parse_metadata, parse_position, resolve_batch_file, sha256_file,
 )
+from files.services.project_service import create_project, get_project_role
 
 
-IMPORT_SEQUENCE = (
-    ("accessions", "import_accession_manifest", "input_path"),
-    ("assemblies", "import_assembly_manifest", "file"),
-    ("annotations", "import_annotation_manifest", "file"),
-    ("samples", "import_sample_manifest", "input_path"),
-    ("datasets", "import_dataset_manifest", "input_path"),
-    ("dataset_accessions", "import_dataset_accession_manifest", "input_path"),
-    ("external_mappings", "import_accession_external_mapping_manifest", "input_path"),
-)
-AUDIT_SEQUENCE = (
-    ("audit_file_relations", "audit_file_relations"),
-    ("validate_new_file_structure", "validate_new_file_structure"),
-    ("audit_genome_transcriptome_readiness", "readiness"),
-)
-COMPRESSION_EXTENSIONS = {"bz2", "gz", "xz", "zip"}
+class BatchConflict(ValueError):
+    pass
 
 
 class Command(BaseCommand):
-    help = "Validate or apply a GeneData ingestion batch directory."
+    help = "Validate or apply one new-warehouse GeneData batch."
 
     def add_arguments(self, parser):
         parser.add_argument("--batch-dir", required=True)
+        parser.add_argument("--username", required=True)
         mode = parser.add_mutually_exclusive_group(required=True)
         mode.add_argument("--dry-run", action="store_true")
         mode.add_argument("--apply", action="store_true")
-        parser.add_argument("--output-dir", default=None)
+        parser.add_argument("--output-dir")
 
     def handle(self, *args, **options):
-        started_at = datetime.now().isoformat(timespec="seconds")
+        started = datetime.now().isoformat(timespec="seconds")
         batch_dir = Path(options["batch_dir"]).resolve()
         config_path = batch_dir / "batch.yaml"
-        if not batch_dir.is_dir() or not config_path.is_file():
-            raise CommandError(f"Invalid batch directory or missing batch.yaml: {batch_dir}")
+        if not config_path.is_file() or not (batch_dir / "metadata").is_dir() or not (batch_dir / "files").is_dir():
+            raise CommandError("batch directory must contain batch.yaml, metadata/, and files/")
         try:
+            actor = get_user_model().objects.get(username=options["username"], is_active=True)
             config = load_batch_config(config_path)
-        except ValueError as exc:
+            manifests = load_manifests(batch_dir)
+        except (get_user_model().DoesNotExist, ValueError) as exc:
             raise CommandError(str(exc)) from exc
 
-        output_dir = Path(options["output_dir"] or batch_dir / "reports").resolve()
-        output_dir.mkdir(parents=True, exist_ok=True)
-        result = validate_batch(batch_dir)
-        ready = not any(result[key] for key in ("errors", "conflicts", "unmapped"))
-        self._write_reports(
-            output_dir, batch_dir, config, result, ready, applied=False,
-            dry_run=options["dry_run"], started_at=started_at,
-        )
+        output = Path(options["output_dir"] or batch_dir / "reports").resolve()
+        output.mkdir(parents=True, exist_ok=True)
+        error = ""
+        conflict = False
+        counts = {}
+        try:
+            counts = self._transactional_run(batch_dir, manifests, actor, rollback=True)
+            if options["apply"]:
+                counts = self._transactional_run(batch_dir, manifests, actor, rollback=False)
+        except Exception as exc:
+            error = str(exc)
+            conflict = isinstance(exc, BatchConflict)
+        self._write_reports(output, batch_dir, config, manifests, counts, error, conflict, options["dry_run"], started)
+        self.stdout.write(f"READY_TO_IMPORT={'NO' if error else 'YES'}")
+        self.stdout.write(f"reports={output}")
+        if error:
+            raise CommandError(f"Batch rejected; database changes rolled back: {error}")
 
-        if options["apply"]:
-            if not ready:
-                self.stdout.write("READY_TO_IMPORT=NO")
-                raise CommandError("Batch validation failed; no import was applied.")
-            # Validation is deliberately rerun immediately before writes.
-            result = validate_batch(batch_dir)
-            ready = not any(result[key] for key in ("errors", "conflicts", "unmapped"))
-            if not ready:
-                self._write_reports(
-                    output_dir, batch_dir, config, result, ready, applied=False,
-                    dry_run=False, started_at=started_at,
-                )
-                self.stdout.write("READY_TO_IMPORT=NO")
-                raise CommandError("Batch validation changed before apply; no import was applied.")
-            import_results = self._apply_manifests(
-                batch_dir, output_dir, config, result["manifests"],
-            )
-            imports_passed = all(item["status"] == "PASS" for item in import_results)
-            audit_results = self._run_post_apply_audits(output_dir)
-            audits_passed = all(item["accepted"] for item in audit_results)
-            self._write_reports(
-                output_dir, batch_dir, config, result, ready=True, applied=True,
-                dry_run=False, started_at=started_at, audit_results=audit_results,
-                import_results=import_results,
-            )
-            if not imports_passed:
-                self.stdout.write("READY_TO_IMPORT=YES")
-                self.stdout.write("POST_APPLY_IMPORT=FAIL")
-                raise CommandError(
-                    "Batch apply completed with importer errors, conflicts, skipped, or unmapped rows. "
-                    "Review batch reports before continuing."
-                )
-            if not audits_passed:
-                self.stdout.write("READY_TO_IMPORT=YES")
-                self.stdout.write("POST_APPLY_AUDIT=FAIL")
-                raise CommandError(
-                    "Batch data was applied, but one or more post-apply audits failed. "
-                    "Review batch reports before continuing."
-                )
-
-        self.stdout.write(f"READY_TO_IMPORT={'YES' if ready else 'NO'}")
-        self.stdout.write(f"reports={output_dir}")
-
-    def _apply_manifests(self, batch_dir, output_dir, config, manifests):
-        common = {
-            "batch_id": config["batch_id"],
-            "source": config["source"],
-            "source_version": config["source_version"],
-        }
-        results = []
-        importer_output_dir = output_dir / "importer_outputs"
-        importer_output_dir.mkdir(parents=True, exist_ok=True)
-        with _working_directory(output_dir):
-            for manifest_name, command, argument in IMPORT_SEQUENCE:
-                item = manifests.get(manifest_name)
-                if not item:
-                    continue
-                kwargs = {argument: str(item["path"]), **common}
-                if command in {"import_assembly_manifest", "import_annotation_manifest"}:
-                    kwargs["output_dir"] = str(output_dir)
-                stdout = io.StringIO()
-                with transaction.atomic():
-                    call_command(command, stdout=stdout, **kwargs)
-                results.append(self._import_result(
-                    manifest_name, command, stdout.getvalue(), importer_output_dir,
-                ))
-
-            if "files" in manifests:
-                counts = self._apply_files(batch_dir, manifests["files"]["rows"])
-                results.append({
-                    "manifest": "files",
-                    "command": "file_write_service",
-                    "status": "PASS",
-                    **counts,
-                    "output": "",
-                })
-
-            raw = manifests.get("raw_data")
-            if raw and raw["rows"]:
-                resolved_manifest = output_dir / "raw_data.resolved.tsv"
-                self._write_resolved_raw_manifest(resolved_manifest, raw["rows"])
-                stdout = io.StringIO()
-                with transaction.atomic():
-                    call_command(
-                        "import_raw_data_manifest",
-                        input_path=str(resolved_manifest),
-                        stdout=stdout,
-                        **common,
-                    )
-                results.append(self._import_result(
-                    "raw_data",
-                    "import_raw_data_manifest",
-                    stdout.getvalue(),
-                    importer_output_dir,
-                ))
-        return results
-
-    def _apply_files(self, batch_dir, rows):
-        counts = {
-            "scanned_count": 0,
-            "created_count": 0,
-            "reused_count": 0,
-            "updated_count": 0,
-            "skipped_count": 0,
-            "unmapped_count": 0,
-            "conflict_count": 0,
-            "error_count": 0,
-        }
+    def _transactional_run(self, batch_dir, manifests, actor, *, rollback):
         with transaction.atomic():
-            for row in rows:
-                counts["scanned_count"] += 1
-                path = str(resolve_batch_file(batch_dir, row["file_path"]))
-                data_file, created, reused, updated = create_or_get_datafile_from_path(
-                    file_path=path,
-                    file_name=Path(path).name,
-                    file_type=self._resolve_file_type(path),
-                    md5=row.get("md5") or None,
+            counts = self._execute(batch_dir, manifests, actor)
+            if rollback:
+                transaction.set_rollback(True)
+            return counts
+
+    def _execute(self, batch_dir, manifests, actor):
+        registry = load_data_asset_registry()
+        self._reject_duplicate_rows(manifests)
+        counts = {name: {"rows": len(item["rows"]), "created": 0, "reused": 0} for name, item in manifests.items()}
+        projects, contexts, files, assets = {}, {}, {}, {}
+
+        for row in self._rows(manifests, "projects"):
+            code = self._required(row, "project_code", "projects")
+            project = Project.objects.filter(project_code=code).first()
+            expected = (row["project_name"], row["description"])
+            if project:
+                if (project.project_name or "", project.description or "") != expected:
+                    raise BatchConflict(f"project {code}: existing content differs")
+                counts["projects"]["reused"] += 1
+            else:
+                project = create_project(creator=actor, project_code=code, project_name=row["project_name"], description=row["description"])
+                counts["projects"]["created"] += 1
+            projects[code] = project
+
+        for row in self._rows(manifests, "contexts"):
+            code = self._required(row, "context_code", "contexts")
+            project = self._lookup(projects, Project, "project_code", row["project_code"], f"context {code} project")
+            metadata = parse_metadata(row["metadata_json"], f"context {code}")
+            context = ContextEntity.objects.filter(context_code=code).first()
+            expected = (project.pk, row["context_type_key"], row["profile_key"], row["name"], row["description"], metadata)
+            if context:
+                self._require_target_edit(context, actor, f"context {code}")
+                profile = registry.resolve_current_context_profile(
+                    row["context_type_key"], row["profile_key"]
                 )
-                counts["created_count"] += int(created)
-                counts["reused_count"] += int(reused)
-                counts["updated_count"] += int(updated)
-                accession = Accession.objects.filter(accession=row.get("accession")).first()
-                assembly = Assembly.objects.filter(assembly_code=row.get("assembly_code")).first()
-                if not assembly and accession:
-                    assemblies = list(accession.assemblies.all()[:2])
-                    assembly = assemblies[0] if len(assemblies) == 1 else None
-                annotation = Annotation.objects.filter(annotation_code=row.get("annotation_code")).first()
-                if annotation and not assembly:
-                    assembly = annotation.assembly
-                sample = Sample.objects.filter(sample_code=row.get("sample_code")).first()
-                dataset = Dataset.objects.filter(dataset_code=row.get("dataset_code")).first()
-                for related_type, obj, code in (
-                    ("accession", accession, row.get("accession")),
-                    ("assembly", assembly, row.get("assembly_code") or (assembly.assembly_code if assembly else "")),
-                    ("annotation", annotation, row.get("annotation_code")),
-                    ("sample", sample, row.get("sample_code")),
-                    ("dataset", dataset, row.get("dataset_code")),
+                actual = (context.project_id, context.context_type_key, context.profile_key, context.name, context.description, context.metadata)
+                if actual != expected:
+                    raise BatchConflict(f"context {code}: existing content differs")
+                if (context.schema_version, context.schema_digest) != (
+                    profile.schema_version, profile.schema_digest
                 ):
-                    if obj:
-                        _, relation_created, relation_reused = create_or_get_file_relation(
-                            data_file=data_file,
-                            related_type=related_type,
-                            related_id=obj.id,
-                            related_code=code or "",
-                            file_role=row["file_role"],
-                        )
-                        counts["created_count"] += int(relation_created)
-                        counts["reused_count"] += int(relation_reused)
+                    raise BatchConflict(f"context {code}: existing Registry snapshot is not current")
+                counts["contexts"]["reused"] += 1
+            else:
+                context = create_context(context_code=code, project=project, context_type_key=row["context_type_key"], profile_key=row["profile_key"], actor=actor, metadata=metadata, name=row["name"], description=row["description"], registry=registry)
+                counts["contexts"]["created"] += 1
+            contexts[code] = context
+
+        for row in self._rows(manifests, "context_relations"):
+            source = self._lookup(contexts, ContextEntity, "context_code", row["source_context_code"], "source context")
+            target = self._lookup(contexts, ContextEntity, "context_code", row["target_context_code"], "target context")
+            existing = source.outgoing_context_relations.filter(target_context=target, relation_type=row["relation_type"]).first()
+            if existing:
+                counts["context_relations"]["reused"] += 1
+            else:
+                create_context_relation(source_context=source, target_context=target, relation_type=row["relation_type"], actor=actor, registry=registry)
+                counts["context_relations"]["created"] += 1
+
+        seen_file_keys = set()
+        for row in self._rows(manifests, "files"):
+            key = self._required(row, "file_key", "files")
+            if key in seen_file_keys:
+                raise BatchConflict(f"file_key {key}: duplicate")
+            seen_file_keys.add(key)
+            path = resolve_batch_file(batch_dir, row["relative_path"])
+            if not path.is_file():
+                raise ValueError(f"file {key}: missing physical file")
+            actual_sha = sha256_file(path)
+            if not row["sha256"] or actual_sha.lower() != row["sha256"].lower():
+                raise ValueError(f"file {key}: sha256 mismatch")
+            if row["md5"] and digest_file(path, "md5").lower() != row["md5"].lower():
+                raise ValueError(f"file {key}: md5 mismatch")
+            existing = DataFile.objects.filter(file_path=str(path)).first()
+            if existing and existing.sha256 and existing.sha256.lower() != actual_sha.lower():
+                raise BatchConflict(f"file {key}: existing DataFile checksum differs")
+            if existing and row["md5"] and existing.md5 and existing.md5.lower() != row["md5"].lower():
+                raise BatchConflict(f"file {key}: existing DataFile md5 differs")
+            if existing and (
+                existing.file_name != path.name
+                or (existing.file_size is not None and existing.file_size != path.stat().st_size)
+                or (existing.description or "") != row["description"]
+            ):
+                raise BatchConflict(f"file {key}: existing DataFile content differs")
+            data_file, created, reused, _ = create_or_get_datafile_from_path(file_path=str(path), file_name=path.name, file_size=path.stat().st_size, md5=row["md5"] or None, description=row["description"])
+            if not data_file.sha256:
+                data_file.sha256 = actual_sha
+                data_file.save(update_fields=["sha256", "updated_at"])
+            counts["files"]["created" if created else "reused"] += 1
+            files[key] = data_file
+
+        asset_files, asset_contexts, asset_relations = defaultdict(list), defaultdict(list), defaultdict(list)
+        for row in self._rows(manifests, "asset_files"):
+            asset_files[row["asset_code"]].append(AssetFileInput(self._lookup(files, DataFile, "file_code", row["file_key"], "file_key"), row["file_role"], parse_position(row["position"], "asset_files"), parse_bool(row["is_primary"], "asset_files")))
+        for row in self._rows(manifests, "asset_contexts"):
+            asset_contexts[row["asset_code"]].append(AssetContextInput(self._lookup(contexts, ContextEntity, "context_code", row["context_code"], "asset context"), row["relation_type"], parse_position(row["position"], "asset_contexts")))
+
+        asset_rows = {}
+        for row in self._rows(manifests, "assets"):
+            code = self._required(row, "asset_code", "assets")
+            if code in asset_rows:
+                raise BatchConflict(f"asset_code {code}: duplicate")
+            asset_rows[code] = row
+        referenced_sources = set(asset_files) | set(asset_contexts) | {
+            row["source_asset_code"] for row in self._rows(manifests, "asset_relations")
+        }
+        undeclared = sorted(referenced_sources - set(asset_rows))
+        if undeclared:
+            raise BatchConflict(
+                "relationship manifests reference assets missing from assets.tsv: "
+                + ", ".join(undeclared)
+            )
+        pending = dict(asset_rows)
+        while pending:
+            progressed = False
+            for code, row in list(pending.items()):
+                relation_rows = [item for item in self._rows(manifests, "asset_relations") if item["source_asset_code"] == code]
+                if any(item["target_asset_code"] not in assets and not DataAsset.objects.filter(asset_code=item["target_asset_code"]).exists() for item in relation_rows):
+                    continue
+                project = self._lookup(projects, Project, "project_code", row["project_code"], f"asset {code} project")
+                metadata = parse_metadata(row["metadata_json"], f"asset {code}")
+                relations = [AssetRelationInput(self._lookup(assets, DataAsset, "asset_code", item["target_asset_code"], "target asset"), item["relation_type"]) for item in relation_rows]
+                existing = DataAsset.objects.filter(asset_code=code).first()
+                if existing:
+                    self._require_target_edit(existing, actor, f"asset {code}")
+                    self._assert_asset(existing, project, row, metadata, asset_files[code], asset_contexts[code], relations, registry)
+                    counts["assets"]["reused"] += 1
+                    relation_count_key = "reused"
+                else:
+                    existing = create_data_asset(asset_code=code, project=project, data_type_key=row["data_type_key"], profile_key=row["profile_key"], created_by=actor, metadata=metadata, file_memberships=asset_files[code], context_links=asset_contexts[code], asset_relations=relations, name=row["name"], version=row["version"] or None, description=row["description"], visibility=row["visibility"], registry=registry)
+                    counts["assets"]["created"] += 1
+                    relation_count_key = "created"
+                if "asset_files" in counts:
+                    counts["asset_files"][relation_count_key] += len(asset_files[code])
+                if "asset_contexts" in counts:
+                    counts["asset_contexts"][relation_count_key] += len(asset_contexts[code])
+                if "asset_relations" in counts:
+                    counts["asset_relations"][relation_count_key] += len(relations)
+                assets[code] = existing
+                del pending[code]
+                progressed = True
+            if not progressed:
+                raise BatchConflict("asset_relations contain missing targets or a dependency cycle")
+
+        for row in self._rows(manifests, "external_identifiers"):
+            kind, code = row["target_kind"], row["target_code"]
+            target = self._target(kind, code, projects, assets, contexts)
+            namespace = registry.resolve_current_namespace(row["namespace_key"])
+            normalized = namespace.normalize(row["display_value"])
+            existing = ExternalIdentifier.objects.filter(namespace_key=namespace.key, normalized_value=normalized).first()
+            if existing:
+                field = {"project": "project_id", "data_asset": "asset_id", "context": "context_id"}[kind]
+                if getattr(existing, field) != target.pk:
+                    raise BatchConflict(f"external identifier {namespace.key}:{normalized} belongs to another target")
+                counts["external_identifiers"]["reused"] += 1
+            else:
+                kwargs = {"project": None, "asset": None, "context": None}
+                kwargs[{"project": "project", "data_asset": "asset", "context": "context"}[kind]] = target
+                add_external_identifier(namespace_key=namespace.key, display_value=row["display_value"], actor=actor, registry=registry, **kwargs)
+                counts["external_identifiers"]["created"] += 1
         return counts
 
-    def _import_result(self, manifest, command, output, output_dir):
-        values = self._parse_audit_output(output)
-        output_path = output_dir / f"{manifest}.txt"
-        output_path.write_text(output, encoding="utf-8")
-        result = {
-            "manifest": manifest,
-            "command": command,
-            "status": "PASS",
-            "scanned_count": self._first_int_value(values, "scanned_count", "total_rows"),
-            "created_count": self._first_int_value(
-                values, "created_count", "created_assembly", "created_annotation",
-            ),
-            "reused_count": self._first_int_value(
-                values, "reused_count", "reused_assembly", "reused_annotation",
-            ),
-            "updated_count": self._first_int_value(
-                values, "updated_count", "updated_assembly", "updated_annotation",
-            ),
-            "skipped_count": self._int_value(values, "skipped_count"),
-            "unmapped_count": self._int_value(values, "unmapped_count"),
-            "conflict_count": self._int_value(values, "conflict_count"),
-            "error_count": self._int_value(values, "error_count"),
-            "output": str(output_path),
+    @staticmethod
+    def _rows(manifests, name):
+        return manifests.get(name, {}).get("rows", [])
+
+    @staticmethod
+    def _required(row, key, manifest):
+        value = row.get(key, "")
+        if not value:
+            raise ValueError(f"{manifest}: {key} is required")
+        return value
+
+    @staticmethod
+    def _lookup(cache, model, field, value, label):
+        if value in cache:
+            return cache[value]
+        obj = model.objects.filter(**{field: value}).first()
+        if not obj:
+            raise ValueError(f"{label}: {value} not found")
+        return obj
+
+    @staticmethod
+    def _target(kind, code, projects, assets, contexts):
+        mapping = {"project": (projects, Project, "project_code"), "data_asset": (assets, DataAsset, "asset_code"), "context": (contexts, ContextEntity, "context_code")}
+        if kind not in mapping:
+            raise ValueError("target_kind must be project, data_asset, or context")
+        cache, model, field = mapping[kind]
+        return Command._lookup(cache, model, field, code, kind)
+
+    @staticmethod
+    def _require_target_edit(target, actor, label):
+        role = get_project_role(project=target.project, user=actor)
+        if role in {"owner", "manager"}:
+            return
+        if role == "contributor" and target.created_by_id == actor.pk:
+            return
+        raise BatchConflict(f"{label}: actor is not allowed to reuse this target")
+
+    @staticmethod
+    def _reject_duplicate_rows(manifests):
+        identities = {
+            "projects": ("project_code",),
+            "contexts": ("context_code",),
+            "context_relations": ("source_context_code", "relation_type", "target_context_code"),
+            "files": ("file_key",),
+            "assets": ("asset_code",),
+            "asset_files": ("asset_code", "file_key"),
+            "asset_contexts": ("asset_code", "context_code", "relation_type"),
+            "asset_relations": ("source_asset_code", "relation_type", "target_asset_code"),
+            "external_identifiers": ("target_kind", "target_code", "namespace_key", "display_value"),
         }
-        failure_keys = (
-            "skipped_count", "unmapped_count", "conflict_count", "error_count",
+        for name, fields in identities.items():
+            seen = set()
+            for number, row in enumerate(Command._rows(manifests, name), 2):
+                identity = tuple(row.get(field, "") for field in fields)
+                if identity in seen:
+                    raise BatchConflict(f"{name}.tsv line {number}: duplicate business key")
+                seen.add(identity)
+
+    @staticmethod
+    def _assert_asset(asset, project, row, metadata, files, contexts, relations, registry):
+        profile = registry.resolve_current_asset_profile(
+            row["data_type_key"], row["profile_key"]
         )
-        if any(result[key] for key in failure_keys):
-            result["status"] = "FAIL"
-        if self._int_value(values, "missing_accession", "missing_assembly"):
-            result["status"] = "FAIL"
-        return result
-
-    @staticmethod
-    def _first_int_value(values, *keys):
-        for key in keys:
-            if key not in values:
-                continue
-            try:
-                return int(values.get(key, 0) or 0)
-            except (TypeError, ValueError):
-                continue
-        return 0
-
-    @staticmethod
-    def _int_value(values, *keys):
-        return sum(Command._first_int_value(values, key) for key in keys)
-
-    @staticmethod
-    def _write_resolved_raw_manifest(path, rows):
-        fieldnames = [key for key in rows[0] if key != "resolved_file_path"]
-        with path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
-            writer.writeheader()
-            for row in rows:
-                output = {key: row.get(key, "") for key in fieldnames}
-                output["file_path"] = row["resolved_file_path"]
-                writer.writerow(output)
-
-    @staticmethod
-    def _resolve_file_type(file_path):
-        suffixes = [suffix.lstrip(".") for suffix in Path(file_path).suffixes]
-        extension = suffixes[-1] if suffixes else ""
-        if extension.lower() in COMPRESSION_EXTENSIONS and len(suffixes) > 1:
-            extension = f"{suffixes[-2]}.{extension}"
-        file_type = FileType.objects.filter(extension__iexact=extension).order_by("id").first()
-        if file_type:
-            return file_type
-        return FileType.objects.create(
-            name=extension.upper() if extension else "UNKNOWN",
-            extension=extension,
-        )
-
-    def _run_post_apply_audits(self, output_dir):
-        results = []
-        for command, directory_name in AUDIT_SEQUENCE:
-            audit_dir = output_dir / directory_name
-            audit_dir.mkdir(parents=True, exist_ok=True)
-            stdout = io.StringIO()
-            try:
-                call_command(command, output_dir=str(audit_dir), stdout=stdout)
-                values = self._parse_audit_output(stdout.getvalue())
-                status, accepted = self._audit_status(command, values)
-                message = ""
-            except Exception as exc:  # Audits must be reported even if a command crashes.
-                status, accepted, message = "ERROR", False, str(exc)
-            output = stdout.getvalue()
-            (audit_dir / "command_output.txt").write_text(output, encoding="utf-8")
-            results.append({
-                "command": command,
-                "status": status,
-                "accepted": accepted,
-                "report_dir": str(audit_dir),
-                "message": message,
-            })
-        return results
-
-    @staticmethod
-    def _parse_audit_output(output):
-        values = {}
-        for raw_line in output.splitlines():
-            separator = "\t" if "\t" in raw_line else "=" if "=" in raw_line else None
-            if separator:
-                key, value = raw_line.split(separator, 1)
-                values[key.strip()] = value.strip()
-        return values
-
-    @staticmethod
-    def _audit_status(command, values):
-        if command == "audit_file_relations":
-            passed = (
-                values.get("broken_relation_count") == "0"
-                and values.get("duplicate_relation_count") == "0"
-                and values.get("duplicate_primary_count") == "0"
-            )
-            return ("PASS" if passed else "FAIL"), passed
-        if command == "validate_new_file_structure":
-            passed = values.get("result") == "PASS"
-            return ("PASS" if passed else "FAIL"), passed
-        status = values.get("status", "ERROR")
-        return status, status in {"PASS", "WARN"}
-
-    def _write_reports(
-        self, output_dir, batch_dir, config, result, ready, applied, *, dry_run,
-        started_at, audit_results=None, import_results=None,
-    ):
-        audit_results = audit_results or []
-        import_results = import_results or []
-        if not applied:
-            audit_status = "NOT_RUN"
-        elif all(item["accepted"] for item in audit_results):
-            audit_status = "PASS"
-        else:
-            audit_status = "FAIL"
-        if not applied:
-            import_status = "NOT_RUN"
-        elif all(item["status"] == "PASS" for item in import_results):
-            import_status = "PASS"
-        else:
-            import_status = "FAIL"
-        summary = {
-            "batch_id": config["batch_id"],
-            "source": config["source"],
-            "source_version": config["source_version"],
-            "description": config.get("description", ""),
-            "code_commit": current_code_commit(),
-            "started_at": started_at,
-            "finished_at": datetime.now().isoformat(timespec="seconds"),
-            "dry_run": dry_run,
-            "ready_to_import": "YES" if ready else "NO",
-            "applied": applied,
-            "post_apply_import": import_status,
-            "post_apply_audit": audit_status,
-            "manifest_count": len(result["manifests"]),
-            "error_count": len(result["errors"]),
-            "conflict_count": len(result["conflicts"]),
-            "unmapped_count": len(result["unmapped"]),
-            "warning_count": len(result["warnings"]),
-        }
-        (output_dir / "batch_summary.txt").write_text(
-            "\n".join(f"{key}: {value}" for key, value in summary.items()) + "\n",
-            encoding="utf-8",
-        )
-        checksum_rows = [
-            ("batch.yaml", sha256_file(batch_dir / "batch.yaml"), "source", ""),
-        ]
-        checksum_rows.extend(
-            (str(item["path"].relative_to(batch_dir)), sha256_file(item["path"]), "source", "")
-            for item in result["manifests"].values()
-        )
-        resolved_raw = output_dir / "raw_data.resolved.tsv"
-        if applied and resolved_raw.is_file():
-            checksum_rows.append((
-                str(resolved_raw.relative_to(batch_dir)) if resolved_raw.is_relative_to(batch_dir) else str(resolved_raw),
-                sha256_file(resolved_raw),
-                "derived",
-                "metadata/raw_data.tsv",
-            ))
-        with (output_dir / "batch_manifest_checksums.tsv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle, delimiter="\t")
-            writer.writerow(["manifest", "sha256", "kind", "derived_from"])
-            writer.writerows(checksum_rows)
-        with (output_dir / "batch_plan.tsv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle, delimiter="\t")
-            writer.writerow(["order", "manifest", "row_count", "action"])
-            ordered_names = [item[0] for item in IMPORT_SEQUENCE] + ["files", "raw_data"]
-            for order, name in enumerate(ordered_names, 1):
-                item = result["manifests"].get(name)
-                if item:
-                    writer.writerow([order, f"metadata/{name}.tsv", len(item["rows"]), "apply" if ready else "blocked"])
-        for filename, key in (
-            ("batch_errors.tsv", "errors"),
-            ("batch_conflicts.tsv", "conflicts"),
-            ("batch_unmapped.tsv", "unmapped"),
-            ("batch_warnings.tsv", "warnings"),
+        scalar = (asset.project_id, asset.data_type_key, asset.profile_key, asset.name, asset.version or "", asset.visibility, asset.description, asset.metadata)
+        expected = (project.pk, row["data_type_key"], row["profile_key"], row["name"], row["version"], row["visibility"], row["description"], metadata)
+        file_rows = {(item.data_file.pk, item.file_role, item.position, item.is_primary) for item in files}
+        current_files = set(asset.file_memberships.values_list("data_file_id", "file_role", "position", "is_primary"))
+        context_rows = {(item.context.pk, item.relation_type, item.position) for item in contexts}
+        current_contexts = set(asset.context_links.values_list("context_id", "relation_type", "position"))
+        relation_rows = {(item.target_asset.pk, item.relation_type) for item in relations}
+        current_relations = set(asset.outgoing_asset_relations.values_list("target_asset_id", "relation_type"))
+        if scalar != expected or file_rows != current_files or context_rows != current_contexts or relation_rows != current_relations:
+            raise BatchConflict(f"asset {asset.asset_code}: existing content differs")
+        if (asset.schema_version, asset.schema_digest) != (
+            profile.schema_version, profile.schema_digest
         ):
-            with (output_dir / filename).open("w", encoding="utf-8", newline="") as handle:
-                writer = csv.DictWriter(
-                    handle,
-                    fieldnames=["manifest", "line_number", "identity", "message"],
-                    delimiter="\t",
-                )
-                writer.writeheader()
-                writer.writerows(result[key])
-        with (output_dir / "batch_audits.tsv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(
-                handle,
-                fieldnames=["command", "status", "accepted", "report_dir", "message"],
-                delimiter="\t",
+            raise BatchConflict(
+                f"asset {asset.asset_code}: existing Registry snapshot is not current"
             )
-            writer.writeheader()
-            writer.writerows(audit_results)
-        with (output_dir / "batch_import_results.tsv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(
-                handle,
-                fieldnames=[
-                    "manifest", "command", "status", "scanned_count", "created_count",
-                    "reused_count", "updated_count", "skipped_count", "unmapped_count",
-                    "conflict_count", "error_count", "output",
-                ],
-                delimiter="\t",
-            )
-            writer.writeheader()
-            writer.writerows(import_results)
 
-
-@contextmanager
-def _working_directory(path):
-    previous = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(previous)
+    @staticmethod
+    def _write_reports(output, batch_dir, config, manifests, counts, error, conflict, dry_run, started):
+        summary = {"batch_id": config["batch_id"], "source": config["source"], "source_version": config["source_version"], "code_commit": current_code_commit(), "started_at": started, "finished_at": datetime.now().isoformat(timespec="seconds"), "dry_run": dry_run, "ready_to_import": "NO" if error else "YES", "applied": not dry_run and not error, "error_count": int(bool(error) and not conflict), "conflict_count": int(conflict)}
+        (output / "batch_summary.txt").write_text("\n".join(f"{key}: {value}" for key, value in summary.items()) + "\n", encoding="utf-8")
+        with (output / "batch_errors.tsv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t"); writer.writerow(["message"])
+            if error and not conflict: writer.writerow([error])
+        with (output / "batch_conflicts.tsv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t"); writer.writerow(["message"])
+            if conflict: writer.writerow([error])
+        with (output / "batch_plan.tsv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t"); writer.writerow(["order", "manifest", "rows", "created", "reused"])
+            for order, name in enumerate(MANIFEST_ORDER, 1):
+                if name in manifests: writer.writerow([order, name, len(manifests[name]["rows"]), counts.get(name, {}).get("created", 0), counts.get(name, {}).get("reused", 0)])
+        with (output / "batch_manifest_checksums.tsv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t"); writer.writerow(["manifest", "sha256"]); writer.writerow(["batch.yaml", sha256_file(batch_dir / "batch.yaml")])
+            for name in MANIFEST_ORDER:
+                if name in manifests: writer.writerow([f"metadata/{name}.tsv", sha256_file(manifests[name]["path"])])
