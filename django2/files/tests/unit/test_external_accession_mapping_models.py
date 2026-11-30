@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from files.models import Accession, AccessionExternalMapping, Dataset, Sample, Species
+from files.models import Accession, AccessionExternalMapping, Sample, Species
 
 
 class ExternalAccessionMappingModelsTestCase(TestCase):
@@ -31,7 +31,7 @@ class ExternalAccessionMappingModelsTestCase(TestCase):
         self.assertEqual(mapping.external_study_accession, "PRJEB73710")
         self.assertEqual(mapping.library_strategy, "Hi-C")
 
-    def test_sample_and_dataset_store_external_study_identifiers(self):
+    def test_sample_stores_external_study_identifiers(self):
         sample = Sample.objects.create(
             sample_code="RUFIPOGON_TEST_LEAF",
             accession=self.accession,
@@ -39,13 +39,5 @@ class ExternalAccessionMappingModelsTestCase(TestCase):
             biosample_accession="SAMEA115396740",
             experiment_accession="ERX123456",
         )
-        dataset = Dataset.objects.create(
-            dataset_code="PRJEB73710_TEST",
-            dataset_type="hic",
-            species=self.species,
-            bioproject_accession="PRJEB73710",
-        )
-
         self.assertEqual(sample.biosample_accession, "SAMEA115396740")
         self.assertEqual(sample.experiment_accession, "ERX123456")
-        self.assertEqual(dataset.bioproject_accession, "PRJEB73710")

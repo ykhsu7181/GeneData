@@ -146,7 +146,7 @@ Gate B 只能批准删除批次，不能把所有候选合并成一个破坏性 
 
 #### Gate B 当前状态（2026-11-30）
 
-G5 删除附录和独立评审已经基于 commit `1a1798b` 编写完成，四个候选批次的外键依赖、替代事实来源、测试处置和恢复边界已经明确。用户于 2026-11-30 正式批准其中的 C1；C2-C4 仍未批准，不能把 C1 批准扩大为全部删除授权。
+G5 删除附录和独立评审已经基于 commit `1a1798b` 编写完成，四个候选批次的外键依赖、替代事实来源、测试处置和恢复边界已经明确。C1 已在 commit `2e7cdda` 独立提交并推送，GeneData CI #53 成功。用户于 2026-11-30 正式批准 C2；C2 本地实现、测试及独立交付评审已经完成，尚待提交、推送和远程 CI。C3-C4 仍未批准。
 
 ### Gate C：正向 schema 退出
 
@@ -161,7 +161,11 @@ Gate C 按依赖顺序分批实施，每批独立评审、migration、测试、�
 
 #### Gate C1 当前状态（2026-11-30）
 
-C1 已获正式批准并完成本地实现：新增正向 migration `0033_phase3_c1_remove_transitional_fields`，移除 `AnnotationFeatureIndex.annotation`、`DataFile.dataset`、DataFile 旧授权/发布字段和 `Project.owner`，同时把 `annotation_asset` 收紧为必填目标。migration 在删除前拒绝任何缺少 `annotation_asset` 的旧索引记录，不执行隐式回填。Django check、migration 漂移检查、42 项定向测试和 240 项 `files` 全量测试已通过；开发和生产数据库均未应用该 migration，独立提交、推送和远程 CI 尚未进行。
+C1 已获正式批准并完成开发交付：新增正向 migration `0033_phase3_c1_remove_transitional_fields`，移除 `AnnotationFeatureIndex.annotation`、`DataFile.dataset`、DataFile 旧授权/发布字段和 `Project.owner`，同时把 `annotation_asset` 收紧为必填目标。migration 在删除前拒绝任何缺少 `annotation_asset` 的旧索引记录，不执行隐式回填。Django check、migration 漂移检查、42 项定向测试和 240 项 `files` 全量测试已通过；commit `2e7cdda` 已独立提交并推送，GeneData CI #53 成功。开发和生产数据库均未应用该 migration，生产尚未部署。
+
+#### Gate C2 当前状态（2026-11-30）
+
+C2 已获正式批准并完成本地实现：新增正向 migration `0034_phase3_c2_remove_legacy_relations_and_dataset`，在删除前检查七张候选表均为空，然后按依赖顺序退出 `DatasetAccession`、`FileRelation`、四张固定 DataAsset 专业关系表和 `Dataset`。独立交付评审修复了 migration 数据库别名和无关格式变化后通过；修复后 Django check、migration 漂移检查、29 项定向测试以及 236 项 `files` 全量测试通过，1 项既有测试跳过。提交、推送和远程 CI 尚未进行；开发和生产数据库均未执行该 migration。
 
 Gate C 完成标准：当前 model 与目标 schema 一致，活动代码扫描只允许历史 migration、文档和明确归档证据出现旧名称。
 

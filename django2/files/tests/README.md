@@ -12,6 +12,6 @@
 新增测试时：
 
 1. 先在对应职责目录补充已有测试类，不为单个阶段创建重复文件。
-2. 文件服务、下载和扫描只验证 `DataFile + FileRelation` 的 new-only 路径。
+2. 文件服务、下载和扫描只验证 `DataAsset + AssetFileMembership + DataFile` 路径。
 3. `GenomeFile` 仅能在归档、审计或迁移场景的测试中构造，不得作为业务查询结果断言。
 4. 提交前至少运行受影响目录；跨接口改动运行 `python manage.py test files.tests --keepdb`。

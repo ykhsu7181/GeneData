@@ -34,9 +34,11 @@ supersedes: null
 | ADR-005 第三阶段 Gate A2 前端旧入口清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA2前端旧入口清理评审_20261130.md` | reference；A2 本地实现与回归证据；A3、提交推送、远程 CI、生产部署和 schema 删除均未完成 |
 | ADR-005 第三阶段 Gate A3 后端旧运行代码清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA3后端旧运行代码清理评审_20261130.md` | reference；A3 实现位于 commit `905c6d3`，GeneData CI #52 成功；生产部署和 schema 删除均未完成 |
 | ADR-005 第三阶段 Gate A 收口评审 | `docs/audits/GeneData_ADR005_阶段三GateA收口评审_20261130.md` | reference；Gate A1-A3 已完成开发、评审、独立提交推送和远程 CI；不授权 schema 删除或生产部署 |
-| ADR-005 第三阶段 Gate B 旧结构删除附录 | `docs/architecture/GeneData_ADR005_阶段三GateB旧结构删除附录.md` | draft；仅 C1 于 2026-11-30 获批并完成本地实现，C2-C4 仍待逐批批准；不授权生产操作 |
-| ADR-005 第三阶段 Gate B 删除卡片评审 | `docs/audits/GeneData_ADR005_阶段三GateB删除卡片评审_20261130.md` | reference；技术评审通过；后续仅 C1 获批，C2-C4 未批准 |
-| ADR-005 第三阶段 Gate C1 过渡字段退出实施评审 | `docs/audits/GeneData_ADR005_阶段三GateC1过渡字段退出实施评审_20261130.md` | reference；C1 本地实现和测试通过；开发/生产未应用 migration，尚未提交推送或运行远程 CI |
+| ADR-005 第三阶段 Gate B 旧结构删除附录 | `docs/architecture/GeneData_ADR005_阶段三GateB旧结构删除附录.md` | draft；C1 已完成远程交付；C2 已获批并通过本地实施及独立交付评审，待提交、推送和 CI；C3-C4 仍待逐批批准；不授权生产操作 |
+| ADR-005 第三阶段 Gate B 删除卡片评审 | `docs/audits/GeneData_ADR005_阶段三GateB删除卡片评审_20261130.md` | reference；技术评审通过；C1 已完成交付，C2 已通过独立交付评审，C3-C4 未批准 |
+| ADR-005 第三阶段 Gate C1 过渡字段退出实施评审 | `docs/audits/GeneData_ADR005_阶段三GateC1过渡字段退出实施评审_20261130.md` | reference；commit `2e7cdda` 已提交推送，GeneData CI #53 成功；开发/生产未应用 migration，生产尚未部署 |
+| ADR-005 第三阶段 Gate C2 关系与 Dataset 身份退出审批及实施记录 | `docs/architecture/GeneData_ADR005_阶段三GateC2关系与Dataset身份退出审批申请.md` | active；C2 已于 2026-11-30 获批并通过独立交付评审；待提交、推送和 CI；开发/生产数据库未执行 migration |
+| ADR-005 第三阶段 Gate C2 关系与 Dataset 身份退出交付评审 | `docs/audits/GeneData_ADR005_阶段三GateC2关系与Dataset身份退出交付评审_20261130.md` | reference；无阻断项；允许仅暂存 C2 文件独立提交、推送并运行远程 CI |
 | Dataset 到 DataAsset 代码审计 | `docs/audits/GeneData_Dataset到DataAsset实施前审计_20261118.md` | reference |
 | ADR-004 G4 代码适用性与调用面审计 | `docs/audits/GeneData_ADR004_G4代码适用性与调用面审计_20261126.md` | reference；本地审计交付物完成，G2 隔离恢复和 G3 仍未验收，不授权删除或实施 |
 | API 使用与接口边界 | `docs/api_pages.md` | active |

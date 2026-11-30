@@ -62,7 +62,6 @@ class DataAssetServiceTests(TestCase):
 
         self.assertEqual(asset.status, DataAsset.STATUS_DRAFT)
         self.assertEqual(asset.context_links.get().context, self.sample)
-        self.assertFalse(asset.accession_links.exists())
         self.assertEqual(
             CoreAuditEvent.objects.filter(asset=asset, event_type="asset_created").count(), 1
         )

@@ -9,7 +9,7 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from files.models import AssetFileMembership, DataAsset, DataFile, FileRelation, Project
+from files.models import AssetFileMembership, DataAsset, DataFile, Project
 
 
 class ImportDataBatchTests(TestCase):
@@ -72,7 +72,6 @@ class ImportDataBatchTests(TestCase):
         self.assertEqual(DataAsset.objects.count(), 1)
         self.assertEqual(DataFile.objects.count(), 1)
         self.assertEqual(AssetFileMembership.objects.count(), 1)
-        self.assertFalse(FileRelation.objects.exists())
 
     def test_checksum_failure_rolls_back_whole_batch(self):
         self.valid_batch()

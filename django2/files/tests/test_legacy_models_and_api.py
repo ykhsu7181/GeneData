@@ -9,8 +9,6 @@ from files.models import (
     Annotation,
     Assembly,
     DataFile,
-    Dataset,
-    FileRelation,
     FileType,
     Project,
     Sample,
@@ -94,58 +92,9 @@ class DataWarehousePhaseOneModelTestCase(TestCase):
                 file_path='/tmp/annotation.IR64.gff3',
             )
 
-    def test_file_relation_allows_one_file_to_link_multiple_objects(self):
-        accession = Accession.objects.create(accession='IR64')
-        assembly = Assembly.objects.create(
-            accession=accession,
-            name='default',
-            is_default=True,
-        )
-        data_file = DataFile.objects.create(
-            file_code='FILE-003',
-            file_name='genome.IR64.fasta',
-            file_path='/tmp/genome.IR64.fasta',
-        )
-
-        FileRelation.objects.create(
-            file=data_file,
-            related_type='accession',
-            related_id=str(accession.id),
-            related_code=accession.accession,
-            file_role='genome_fasta',
-        )
-        FileRelation.objects.create(
-            file=data_file,
-            related_type='assembly',
-            related_id=str(assembly.id),
-            related_code=assembly.name,
-            file_role='genome_fasta',
-            is_primary=True,
-        )
-
-        self.assertEqual(data_file.relations.count(), 2)
-
-        with self.assertRaises(IntegrityError):
-            FileRelation.objects.create(
-                file=data_file,
-                related_type='assembly',
-                related_id=str(assembly.id),
-                related_code=assembly.name,
-                file_role='genome_fasta',
-            )
-
-    def test_project_dataset_and_sample_are_optional_scaffolding(self):
+    def test_project_and_sample_are_optional_scaffolding(self):
         species = Species.objects.create(species_code='oryza_sativa')
         project = Project.objects.create(project_code='PRJ-001', project_name='Rice project')
-        dataset = Dataset.objects.create(
-            dataset_code='DS-001',
-            dataset_name='IR64 genome dataset',
-            dataset_type='genome',
-            species=species,
-            project=project,
-            visibility='lab_internal',
-            status='draft',
-        )
         sample = Sample.objects.create(
             sample_code='SMP-001',
             sample_name='IR64 leaf sample',
@@ -154,7 +103,7 @@ class DataWarehousePhaseOneModelTestCase(TestCase):
             data_type='transcriptome',
         )
 
-        self.assertEqual(dataset.project, project)
+        self.assertEqual(project.project_code, 'PRJ-001')
         self.assertEqual(sample.species, species)
 
 
