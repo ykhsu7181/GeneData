@@ -5,18 +5,15 @@ from io import StringIO
 from pathlib import Path
 
 from django.core.management import call_command
-from django.test import TestCase
-
-from files.models import Accession, DataFile
+from django.test import SimpleTestCase
 
 
-class ValidateManualFilesCommandTestCase(TestCase):
+class ValidateManualFilesCommandTestCase(SimpleTestCase):
     def setUp(self):
         self.manual_dir = tempfile.TemporaryDirectory()
         self.output_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.manual_dir.cleanup)
         self.addCleanup(self.output_dir.cleanup)
-        self.accession = Accession.objects.create(accession="IR64")
 
     def write(self, name, content, *, binary=False):
         path = Path(self.manual_dir.name) / name
@@ -40,27 +37,22 @@ class ValidateManualFilesCommandTestCase(TestCase):
             rows = list(csv.DictReader(handle, delimiter="\t"))
         return stdout.getvalue(), rows
 
-    def test_validates_without_writing_database(self):
+    def test_validates_as_a_filesystem_only_read_only_audit(self):
         fasta = self.write("genome.IR64.fasta", ">chr1\nACGTNN\n")
-        before = {
-            "accessions": Accession.objects.count(),
-            "datafiles": DataFile.objects.count(),
-        }
 
         output, rows = self.run_command(checksum="md5")
 
-        self.assertEqual(rows[0]["status"], "warning")
-        self.assertIn("missing_assembly_context", rows[0]["issues"])
+        self.assertEqual(rows[0]["status"], "ok")
+        self.assertEqual(rows[0]["issues"], "")
         self.assertEqual(
             rows[0]["checksum"],
             hashlib.md5(fasta.read_bytes()).hexdigest(),
         )
-        self.assertEqual(Accession.objects.count(), before["accessions"])
-        self.assertEqual(DataFile.objects.count(), before["datafiles"])
         self.assertTrue(fasta.exists())
         summary = next(Path(self.output_dir.name).glob("validate_manual_files_*.txt"))
         self.assertIn("read_only", summary.read_text())
-        self.assertIn("result\tPASS_WITH_WARNINGS", output)
+        self.assertIn("filesystem_only\ttrue", summary.read_text())
+        self.assertIn("result\tPASS", output)
 
     def test_reports_empty_invalid_and_unrecognized_files(self):
         self.write("annotation.IR64.gff", "")
@@ -97,11 +89,9 @@ class ValidateManualFilesCommandTestCase(TestCase):
             "transcriptome.root",
         )
 
-    def test_filesystem_only_does_not_require_database_context(self):
+    def test_unknown_accession_name_does_not_require_database_context(self):
         self.write("genome.UNKNOWN.fasta", ">chr1\nACGT\n")
 
-        _, rows = self.run_command(filesystem_only=True)
+        _, rows = self.run_command()
 
         self.assertEqual(rows[0]["status"], "ok")
-        self.assertEqual(rows[0]["accession_state"], "not_checked")
-        self.assertEqual(rows[0]["datafile_state"], "not_checked")

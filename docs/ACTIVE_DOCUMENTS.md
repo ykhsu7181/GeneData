@@ -2,7 +2,7 @@
 title: GeneData Active Documents
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-11-27
+last_reviewed: 2026-11-30
 supersedes: null
 ---
 
@@ -21,12 +21,19 @@ supersedes: null
 | 通用科研数据仓库总体设计 | `docs/architecture/GeneData_通用科研数据仓库重新定位说明.md` | active；替代原总体设计 |
 | 新仓空库启用与旧系统离线收口 | `docs/adr/ADR-004-greenfield-data-layer-and-legacy-archive.md` | active；旧数据库要求独立备份恢复，`manual_files` 原地保留且不保证恢复；未授权生产操作 |
 | DataAsset 核心载荷与专业上下文边界 | `docs/adr/ADR-003-dataasset-payload-and-context-boundaries.md` | active；迁移实施段落已被 ADR-004 替代，固定专业实体关系目标已被 ADR-005 替代 |
-| DataAsset 通用上下文、外部标识与 Project 授权 | `docs/adr/ADR-005-dataasset-context-identifiers-and-project-authorization.md` | active；阶段一已于 2026-11-27 完成开发与 CI 收口；阶段二已于 2026-11-30 完成开发与 CI 收口；阶段三、阶段四、删除 migration 和生产验收未完成 |
+| DataAsset 通用上下文、外部标识与 Project 授权 | `docs/adr/ADR-005-dataasset-context-identifiers-and-project-authorization.md` | active；阶段一已于 2026-11-27 完成开发与 CI 收口；阶段二已于 2026-11-30 完成开发与 CI 收口；阶段三 Gate A1-A3 已完成本地开发与评审，但尚未提交、推送和运行远程 CI；阶段四、删除 migration 和生产验收未完成 |
 | ADR-005 第一阶段新核心基础实施 | `docs/architecture/GeneData_ADR005_阶段一新核心基础实施方案.md` | reference；阶段一开发与 CI 已完成，未发生业务入口切换、生产部署或旧表删除 |
 | ADR-005 第二阶段权限与保留能力切换 | `docs/architecture/GeneData_ADR005_阶段二权限与保留能力切换实施方案.md` | active；P0 与 Gate A-D 已完成开发、独立评审、提交、推送和远程 CI；GeneData CI #51 已在 commit `33dfb97` 成功；生产尚未部署，未授权旧表删除 |
 | ADR-005 Gate D 新仓导入与内部查询 | `docs/architecture/GeneData_ADR005_GateD新仓导入与内部查询实施方案.md` | active；D0-D3 已完成开发、独立评审、提交、推送和远程 CI；生产尚未部署 |
 | ADR-005 Gate D 阶段二收口评审 | `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md` | reference；阶段二开发与 CI 收口证据；不代表生产部署或真实数据验收完成 |
 | ADR-005 第二阶段 P0 调用面处置矩阵 | `docs/audits/GeneData_ADR005_阶段二P0调用面处置矩阵_20261127.md` | active；基于 commit `1de5530`，规定阶段二各能力入口的唯一去向 |
+| ADR-005 第三阶段旧结构退出与空库验收 | `docs/architecture/GeneData_ADR005_阶段三旧结构退出与空库验收实施方案.md` | active；2026-11-30 正式批准；Gate A1-A3 已完成本地开发与评审但尚未交付和远程 CI；删除 migration、生产部署和真实数据操作仍未授权 |
+| ADR-005 第三阶段 P0 调用面处置矩阵 | `docs/audits/GeneData_ADR005_阶段三P0调用面处置矩阵_20261130.md` | reference；基于 commit `9a2f24d` 的 Gate A 实施前基线；当前调用面以 Gate A 收口评审为准 |
+| ADR-005 第三阶段实施方案评审 | `docs/audits/GeneData_ADR005_阶段三实施方案评审_20261130.md` | reference；修订后通过文档评审，不代表任何 schema 删除或生产操作完成 |
+| ADR-005 第三阶段 Gate A1 后端旧路由清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA1后端旧路由清理评审_20261130.md` | reference；A1 本地实现与回归证据；A2 后续已完成，A3、提交推送、远程 CI、生产部署和 schema 删除均未完成 |
+| ADR-005 第三阶段 Gate A2 前端旧入口清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA2前端旧入口清理评审_20261130.md` | reference；A2 本地实现与回归证据；A3、提交推送、远程 CI、生产部署和 schema 删除均未完成 |
+| ADR-005 第三阶段 Gate A3 后端旧运行代码清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA3后端旧运行代码清理评审_20261130.md` | reference；A3 本地实现与回归证据；提交推送、远程 CI、生产部署和 schema 删除均未完成 |
+| ADR-005 第三阶段 Gate A 收口评审 | `docs/audits/GeneData_ADR005_阶段三GateA收口评审_20261130.md` | reference；Gate A1-A3 本地完成标准已满足；独立提交、推送和远程 CI 尚未完成，因此 Gate A 交付未收口 |
 | Dataset 到 DataAsset 代码审计 | `docs/audits/GeneData_Dataset到DataAsset实施前审计_20261118.md` | reference |
 | ADR-004 G4 代码适用性与调用面审计 | `docs/audits/GeneData_ADR004_G4代码适用性与调用面审计_20261126.md` | reference；本地审计交付物完成，G2 隔离恢复和 G3 仍未验收，不授权删除或实施 |
 | API 使用与接口边界 | `docs/api_pages.md` | active |

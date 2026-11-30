@@ -2,110 +2,71 @@
 title: GeneData API 使用说明
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-11-18
+last_reviewed: 2026-11-30
 supersedes:
   - GeneData_外部工具数据API_使用手册.md
 ---
 
 # GeneData API 使用说明
 
-本文只记录当前活动 API 的稳定入口和使用边界。机器可读的外部 API 契约以
-`/gd/api/v1/openapi.json` 为准；实现状态以代码和自动化测试为准。
+## 1. 当前状态
 
-## 1. 数据与安全边界
+ADR-005 第三阶段 Gate A1-A3 已在开发分支清除旧 Dataset、Accession、Sample、Assembly、Annotation、查询、文件详情/下载、旧 dashboard 和外部 API v1 的活动入口及其专用 view、serializer、service 和 command。旧 OpenAPI、旧 Token API、自定义旧管理 API 以及对应前端入口也不再注册。
 
-- 文件统一使用 `DataFile` 表示，归属关系使用 `FileRelation` 表示。
-- API 不得返回服务器物理路径 `file_path`。
-- 页面下载统一使用 `/gd/api/files/data-files/<file_id>/download/`。
-- 外部工具读取文件统一使用 `/gd/api/v1/files/<file_id>/content/`。
-- 私有对象、未发布对象和无权访问对象必须在服务端重新授权，不能依赖前端隐藏。
-- `GenomeFile` 已从当前模型状态删除；历史 migration 仅用于重建历史数据库状态。
+这只是开发状态，不表示生产已部署。阶段三成果不得单独部署生产；普通科研用户使用的新 DataAsset API 和前端属于 ADR-005 第四阶段。
 
-## 2. 页面 API
+旧 URL 不会在原地址下静默改成 DataAsset 语义，也不提供长期 fallback。客户端在第四阶段新契约发布前不得继续依赖旧接口。
 
-| 功能 | 主要接口 | 主要数据来源 |
+## 2. 当前保留的后端入口
+
+| 能力 | 入口 | 边界 |
 | --- | --- | --- |
-| 首页 Portal | `GET /gd/api/warehouse/dashboard/` | `Assembly / Species / Annotation / Accession` |
-| 数据一览 | `GET /gd/api/files/query/data-overview/` | `DataFile + FileRelation` |
-| DataFile 详情 | `GET /gd/api/files/data-files/<id>/detail/` | `DataFile + FileRelation` |
-| DataFile 下载 | `GET /gd/api/files/data-files/<id>/download/` | `DataFile` |
-| Assembly 详情 | `GET /gd/api/files/assemblies/<id>/summary/` | Assembly 及关联实体 |
-| Accession 文件 | `GET /gd/api/files/accessions/<accession>/files/` | `DataFile + FileRelation` |
-| Transcriptome 列表 | `GET /gd/api/files/query/transcriptome-list/` | 业务实体及文件关系 |
-| Transcriptome 文件 | `GET /gd/api/files/query/transcriptome-files/` | `DataFile + FileRelation` |
+| JBrowse 资产文件交付 | `GET/HEAD /gd/api/files/browser-assets/<file_id>/?asset_code=<asset_code>` | 必须重新授权 DataAsset、membership 和 DataFile 物理状态；使用受控内部重定向，不返回绝对路径 |
+| CodonW 独立任务接口 | `/gd/api/files/codonw/...` | 只保留已验证不直接依赖旧科研实体的任务能力；旧数据选择入口已注销 |
+| integrations | `/gd/api/integrations/...` | 独立集成应用，不是科研资产正式 API |
+| Django admin | `/admin/` | 仅框架管理入口；旧 Accession 已取消注册 |
 
-复杂查询应放入 `django2/files/services/`，view 只负责参数、service 调用和响应。
+同一组文件路由也在 `/api/files/` 下注册，供现有本地部署前缀使用。正式第四阶段 API 必须选择并记录唯一公开前缀，不能继续增加平行入口。
 
-## 3. 外部工具 API v1
+## 3. 明确退役的旧入口
 
-契约入口：
+以下类别在开发分支不再解析：
 
-```text
-GET /gd/api/v1/openapi.json
-GET /docs/api/
-```
+- `/gd/api/v1/**` 和 `/docs/api/`；
+- `/gd/api/files/accessions/**`；
+- `/gd/api/files/assemblies/**`；
+- `/gd/api/files/query/**`；
+- `/gd/api/files/data-files/<id>/detail/`；
+- `/gd/api/files/data-files/<id>/download/`；
+- `/gd/api/warehouse/dashboard/` 和 `/api/warehouse/dashboard/`；
+- `/gd/api/admin/**`、`/api/admin/**`；
+- `/gd/api/manual_download/**` 和 `/gd/api/download/`。
 
-当前活动接口：
+对应旧 model 和数据库结构仍暂时保留，供 Gate B 建立删除卡片并逐项审批；历史 migration 必须继续保留。活动运行代码已不再提供旧 view、service 或 command。
 
-```text
-GET /gd/api/v1/accessions/<accession>/
-GET /gd/api/v1/accessions/<accession>/files/
-GET /gd/api/v1/files/<file_id>/content/
-GET /gd/api/v1/datasets/<dataset>/manifest/
-GET /gd/api/v1/datasets/<dataset>/manifest.tsv
-GET /gd/api/v1/assemblies/<assembly>/sequence/?sequence=<name>&start=<1-based>&end=<inclusive>
-```
+开发分支前端当前只保留中性首页应用壳和 CodonW 工具入口。旧科研对象、数据查询、JBrowse、旧自定义后台页面及其 API client 已退出；正式 DataAsset 检索与管理界面尚未建设。
 
-不要根据本文猜测响应字段；客户端应以 OpenAPI 契约为准。
+## 4. GenomeFile 独立归档边界
 
-### 3.1 Token
+GenomeFile 已删除，其既有归档路由继续稳定返回 `410 Gone`。这些 410 adapter 由独立退役边界管理，不是旧 Dataset/专业实体 API 的兼容层，也不能被重新用于活动数据访问。
 
-Token 只能通过环境变量或密钥管理器注入，不得写入脚本、仓库、命令历史或日志。
+## 5. 新仓文件安全边界
 
-```bash
-export GENEDATA_BASE_URL="https://example.org"
-export GENEDATA_TOKEN="<token>"
-```
+- `DataFile` 是唯一物理文件实体；
+- 文件必须通过明确的 `AssetFileMembership` 和可见 DataAsset 授权；
+- `DataFile` 物理状态只能进一步拒绝访问，不能授予访问；
+- 返回不得包含服务器绝对 `file_path`；
+- JBrowse 文件交付必须位于配置允许根目录，并通过受控内部重定向完成；
+- 不可见、无 membership、物理阻断、路径越界和不存在统一按不泄露对象存在性的方式拒绝。
 
-PowerShell：
+## 6. 第四阶段前不得使用的能力
 
-```powershell
-$env:GENEDATA_BASE_URL = "https://example.org"
-$env:GENEDATA_TOKEN = "<token>"
-```
+以下能力尚未形成正式契约：
 
-### 3.2 查询和下载
+- DataAsset 搜索、详情和 manifest；
+- 普通用户文件浏览和下载；
+- Context、ExternalIdentifier 和资产关系 API；
+- Project 成员和审核管理 API；
+- 服务账号、机器 Token、scope 和凭证审计。
 
-```bash
-curl --fail-with-body --silent --show-error \
-  -H "Authorization: Bearer $GENEDATA_TOKEN" \
-  "$GENEDATA_BASE_URL/gd/api/v1/accessions/IR64/files/?role=genome&format=FASTA"
-
-curl --fail-with-body --location \
-  -H "Authorization: Bearer $GENEDATA_TOKEN" \
-  -o input.fasta \
-  "$GENEDATA_BASE_URL/gd/api/v1/files/14/content/"
-
-curl --fail-with-body --silent --show-error \
-  -H "Authorization: Bearer $GENEDATA_TOKEN" \
-  "$GENEDATA_BASE_URL/gd/api/v1/assemblies/ASM_IR64/sequence/?sequence=Chr01&start=1&end=120"
-```
-
-调用方必须检查非 2xx 状态、响应校验值和内容长度。不要用忽略 `curl` 失败的管道继续分析。
-
-## 4. 状态码
-
-| 状态码 | 调用方处理 |
-| --- | --- |
-| `200/206` | 接收完整内容或 Range 内容，并校验响应 |
-| `400` | 修正参数，不自动重试 |
-| `401/403` | 停止任务并检查 Token、scope 和对象权限 |
-| `404` | 核对标识符和发布状态；不要据此推断私有对象是否存在 |
-| `409` | 停止任务，报告 Assembly 歧义或 FASTA/索引冲突 |
-| `429` | 按 `Retry-After` 退避 |
-| `5xx` | 有上限地重试并保留 request id |
-
-## 5. 导入日志约定
-
-导入命令至少记录命令、输入路径、dry-run、开始/结束时间以及 scanned、created、
-updated、skipped、unmapped、error 等计数。真实数据导入必须先 dry-run，并保存报告和输入文件校验值。
+新的机器访问方案必须先通过独立 Token ADR，不能继续使用旧 `DataAccessToken` 语义。

@@ -1,9 +1,7 @@
 <template>
   <el-config-provider :locale="elementLocale">
     <div class="app-shell">
-      <router-view v-if="isStandaloneRoute" />
-
-      <div v-else :class="['layout-shell', { 'is-dashboard-route': isDashboardRoute }]">
+      <div :class="['layout-shell', { 'is-dashboard-route': isDashboardRoute }]">
         <TopNavBar
           :current-language="currentLanguage"
           @language-change="handleLanguageChange"
@@ -44,7 +42,6 @@ export default {
       document.documentElement.lang = newLocale === 'zh' ? 'zh-CN' : 'en'
     }, { immediate: true })
 
-    const isStandaloneRoute = computed(() => route.path.startsWith('/admin'))
     const isDashboardRoute = computed(() => route.path === '/' || route.path === '/dashboard')
 
     const handleLanguageChange = (language) => {
@@ -61,7 +58,6 @@ export default {
     return {
       currentLanguage,
       elementLocale,
-      isStandaloneRoute,
       isDashboardRoute,
       handleLanguageChange
     }

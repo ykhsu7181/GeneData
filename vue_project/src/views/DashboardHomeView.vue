@@ -1,94 +1,76 @@
 <template>
-  <div class="portal-home">
-    <section class="portal-hero">
-      <HomeHero @search="handleSearch" />
-      <FeaturedAccessions
-        :items="dashboard.featured_accessions"
-        :loading="isLoading"
-        :error="loadError"
-        @select="handleAccessionSelect"
-        @view-all="handleViewAllAccessions"
-        @retry="loadDashboard"
-      />
-    </section>
-
-    <HomeStatsBar :summary="dashboard.summary" />
-  </div>
+  <section class="transition-home">
+    <div class="transition-card">
+      <span class="transition-kicker">GeneData</span>
+      <h1>{{ $t('page.transition.title') }}</h1>
+      <p>{{ $t('page.transition.description') }}</p>
+      <router-link to="/tools/codonw">{{ $t('page.transition.codonwToolLink') }}</router-link>
+    </div>
+  </section>
 </template>
 
-<script>
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
+<style scoped>
+.transition-home {
+  min-height: calc(100vh - 76px);
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: linear-gradient(180deg, #edf6ff 0%, #f8fbff 100%);
+}
 
-import FeaturedAccessions from '@/components/FeaturedAccessions.vue'
-import HomeHero from '@/components/HomeHero.vue'
-import HomeStatsBar from '@/components/HomeStatsBar.vue'
-import { resolveDashboardSearch } from '@/config/dashboardSearch'
-import { emptyDashboardPayload, fetchDashboardData } from '@/services/dashboard'
+.transition-card {
+  width: min(720px, 100%);
+  padding: 48px;
+  border: 1px solid #d8e6f3;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 20px 48px rgba(31, 76, 124, 0.1);
+  text-align: center;
+}
 
-export default {
-  name: 'DashboardHomeView',
-  components: { HomeHero, FeaturedAccessions, HomeStatsBar },
-  setup() {
-    const router = useRouter()
-    const { t } = useI18n()
-    const dashboard = ref(emptyDashboardPayload())
-    const isLoading = ref(true)
-    const loadErrorKey = ref('')
-    const loadError = computed(() => (loadErrorKey.value ? t(loadErrorKey.value) : ''))
+.transition-kicker {
+  color: #1268cc;
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
 
-    const loadDashboard = async () => {
-      isLoading.value = true
-      loadErrorKey.value = ''
-      try {
-        dashboard.value = await fetchDashboardData()
-      } catch (error) {
-        console.error('Failed to load homepage data', error)
-        loadErrorKey.value = 'messages.homepageLoadFailed'
-      } finally {
-        isLoading.value = false
-      }
-    }
+h1 {
+  margin: 14px 0;
+  color: #102a47;
+  font-size: clamp(2rem, 5vw, 3rem);
+}
 
-    const handleSearch = (query) => {
-      const target = resolveDashboardSearch(query)
-      if (target) router.push(target)
-    }
+p {
+  max-width: 600px;
+  margin: 0 auto 28px;
+  color: #526d8b;
+  font-size: 1.05rem;
+  line-height: 1.8;
+}
 
-    const handleAccessionSelect = (item) => {
-      if (!item?.accession) return
-      router.push({ name: 'accession-card', query: { accession: item.accession } })
-    }
+a {
+  display: inline-flex;
+  padding: 11px 18px;
+  border-radius: 9px;
+  background: #1268cc;
+  color: #fff;
+  font-weight: 750;
+}
 
-    const handleViewAllAccessions = () => router.push({ name: 'accession-card' })
+a:hover,
+a:focus-visible {
+  background: #0958ad;
+}
 
-    onMounted(loadDashboard)
+@media (max-width: 680px) {
+  .transition-home {
+    padding: 20px;
+  }
 
-    return {
-      dashboard,
-      isLoading,
-      loadError,
-      loadDashboard,
-      handleSearch,
-      handleAccessionSelect,
-      handleViewAllAccessions
-    }
+  .transition-card {
+    padding: 34px 22px;
   }
 }
-</script>
-
-<style scoped>
-.portal-home { min-height: 100%; background: #f5f9fe; }
-.portal-hero {
-  position: relative;
-  overflow: hidden;
-  padding-bottom: 48px;
-  background:
-    radial-gradient(circle at 50% 12%, rgba(255, 255, 255, 0.98) 0 13%, rgba(250, 253, 255, 0.76) 32%, transparent 52%),
-    linear-gradient(180deg, #eaf4ff 0%, #f8fbff 62%, #ebf5ff 100%);
-}
-.portal-hero::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 8% 28%, rgba(90, 164, 226, 0.1), transparent 18rem), radial-gradient(circle at 92% 65%, rgba(90, 164, 226, 0.09), transparent 20rem); }
-
-@media (max-width: 680px) { .portal-hero { padding-bottom: 28px; } }
 </style>

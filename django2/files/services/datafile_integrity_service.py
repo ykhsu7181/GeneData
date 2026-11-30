@@ -6,7 +6,7 @@ from pathlib import Path
 from django.db import transaction
 
 from files.models import DataFile
-from files.services.datafile_access_service import resolve_protected_datafile_path
+from files.services.protected_asset_service import resolve_protected_datafile_path
 
 
 @dataclass(frozen=True)

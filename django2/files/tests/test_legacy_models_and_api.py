@@ -1,7 +1,5 @@
 from django.db import IntegrityError
 from django.test import SimpleTestCase, TestCase, override_settings
-from django.urls import reverse
-
 from filemanager.urls import debug_urlpatterns
 from rest_framework.test import APITestCase
 
@@ -158,92 +156,6 @@ class DataWarehousePhaseOneModelTestCase(TestCase):
 
         self.assertEqual(dataset.project, project)
         self.assertEqual(sample.species, species)
-
-
-class AccessionDetailApiTestCase(APITestCase):
-    def setUp(self):
-        self.accession = Accession.objects.create(
-            accession='IR64',
-            sub_population='indica',
-            seq_data='https://example.com/IR64',
-            longitude=114.3,
-            latitude=30.5,
-        )
-
-        self.default_assembly = Assembly.objects.create(
-            accession=self.accession,
-            name='default',
-            is_default=True,
-        )
-        self.default_annotation = Annotation.objects.create(
-            assembly=self.default_assembly,
-            name='default-annotation',
-            is_default=True,
-        )
-
-        self.file_type = FileType.objects.create(
-            name='FASTA',
-            extension='fasta',
-        )
-        self.gff_type = FileType.objects.create(
-            name='GFF',
-            extension='gff',
-        )
-
-        genome_data_file = DataFile.objects.create(
-            file_code='FILE-ACCESSION-DETAIL-GENOME',
-            file_type=self.file_type,
-            file_name='genome.IR64.fasta',
-            original_name='genome.IR64.fasta',
-            file_path='/tmp/genome.IR64.fasta',
-            file_size=1234,
-        )
-        annotation_data_file = DataFile.objects.create(
-            file_code='FILE-ACCESSION-DETAIL-ANNOTATION',
-            file_type=self.gff_type,
-            file_name='annotation.IR64.gff',
-            original_name='annotation.IR64.gff',
-            file_path='/tmp/annotation.IR64.gff',
-            file_size=5678,
-        )
-        FileRelation.objects.create(
-            file=genome_data_file,
-            related_type='assembly',
-            related_id=str(self.default_assembly.id),
-            related_code=self.default_assembly.name,
-            file_role='genome',
-            is_primary=True,
-        )
-        FileRelation.objects.create(
-            file=annotation_data_file,
-            related_type='annotation',
-            related_id=str(self.default_annotation.id),
-            related_code=self.default_annotation.name,
-            file_role='annotation',
-            is_primary=True,
-        )
-
-    def test_accession_detail_success(self):
-        response = self.client.get('/gd/api/files/accessions/IR64/')
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.data['success'])
-        self.assertEqual(response.data['data']['accession']['accession'], 'IR64')
-        self.assertEqual(response.data['data']['summary']['assembly_count'], 1)
-        self.assertEqual(response.data['data']['summary']['annotation_count'], 1)
-        self.assertEqual(response.data['data']['file_count'], 2)
-        self.assertEqual(len(response.data['data']['assemblies']), 1)
-        self.assertEqual(response.data['data']['assemblies'][0]['name'], 'default')
-        self.assertEqual(len(response.data['data']['assemblies'][0]['annotations']), 1)
-        self.assertEqual(response.data['data']['assemblies'][0]['annotations'][0]['name'], 'default-annotation')
-        self.assertTrue(response.data['data']['file_status']['genome'])
-        self.assertTrue(response.data['data']['file_status']['annotation'])
-
-    def test_accession_detail_not_found(self):
-        response = self.client.get('/gd/api/files/accessions/NOT_EXISTS/')
-
-        self.assertEqual(response.status_code, 404)
-        self.assertFalse(response.data['success'])
 
 
 class PaginatedOverviewApiTestCase(APITestCase):

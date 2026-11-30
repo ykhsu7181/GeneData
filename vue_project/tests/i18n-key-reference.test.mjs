@@ -4,10 +4,11 @@ import { extname, join, relative } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 
-const readLocale = () => {
-  const source = readFileSync(join(process.cwd(), 'src', 'i18n', 'locales', 'zh-CN.js'), 'utf8')
-  const start = source.indexOf('const zhCN =') + 'const zhCN ='.length
-  const end = source.lastIndexOf('export default zhCN')
+const readLocale = (filename, variableName) => {
+  const source = readFileSync(join(process.cwd(), 'src', 'i18n', 'locales', filename), 'utf8')
+  const marker = `const ${variableName} =`
+  const start = source.indexOf(marker) + marker.length
+  const end = source.lastIndexOf(`export default ${variableName}`)
   return runInNewContext(`(${source.slice(start, end).trim()})`)
 }
 
@@ -23,7 +24,7 @@ const hasKey = (locale, key) => key.split('.').every((part) => {
 })
 
 test('all static vue-i18n references resolve to locale keys', () => {
-  const locale = readLocale()
+  const locale = readLocale('zh-CN.js', 'zhCN')
   const sourceRoot = join(process.cwd(), 'src')
   const files = walk(sourceRoot).filter((file) => ['.vue', '.js'].includes(extname(file)) && !file.includes(`${join('i18n', 'locales')}`))
   const missing = []
@@ -36,4 +37,15 @@ test('all static vue-i18n references resolve to locale keys', () => {
   }
 
   assert.deepEqual(missing, [])
+})
+
+test('Chinese and English locale structures remain aligned', () => {
+  const keys = (value, prefix = '') => Object.entries(value).flatMap(([key, child]) => {
+    const path = prefix ? `${prefix}.${key}` : key
+    return child && typeof child === 'object' ? keys(child, path) : [path]
+  })
+
+  const zhKeys = keys(readLocale('zh-CN.js', 'zhCN')).sort()
+  const enKeys = keys(readLocale('en-US.js', 'enUS')).sort()
+  assert.deepEqual(enKeys, zhKeys)
 })

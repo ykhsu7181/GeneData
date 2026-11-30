@@ -12,7 +12,7 @@ from django.urls import resolve
 from rest_framework import viewsets
 from rest_framework.test import APIClient
 
-from files import codonw_views, views as file_views
+from files import codonw_views
 from files.codonw_views import CodonWViewSet
 
 
@@ -176,5 +176,8 @@ class CodonWDecouplingTests(SimpleTestCase):
             {base.__name__ for base in CodonWViewSet.__mro__},
         )
 
-    def test_retired_genomefile_viewset_is_not_present(self):
-        self.assertFalse(hasattr(file_views, "GenomeFileViewSet"))
+    def test_active_view_does_not_import_retired_business_modules(self):
+        source = inspect.getsource(codonw_views)
+
+        self.assertNotIn("files.views", source)
+        self.assertNotIn("files.services.file_relation_service", source)

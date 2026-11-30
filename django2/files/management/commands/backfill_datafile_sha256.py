@@ -11,7 +11,7 @@ from files.management.external_data_command import (
     write_tsv,
 )
 from files.models import DataFile
-from files.services.datafile_access_service import resolve_protected_datafile_path
+from files.services.protected_asset_service import resolve_protected_datafile_path
 
 
 FIELDS = (

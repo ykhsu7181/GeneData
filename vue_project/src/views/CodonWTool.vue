@@ -255,15 +255,6 @@
                 </el-button>
                 <el-button 
                   size="small" 
-                  type="success"
-                  :disabled="scope.row.status !== 'completed'"
-                  @click="viewDetails(scope.row)"
-                >
-                  <el-icon><View /></el-icon>
-                  {{ $t('page.codonw.viewDetails') }}
-                </el-button>
-                <el-button 
-                  size="small" 
                   type="danger"
                   @click="deleteAnalysis(scope.row)"
                 >
@@ -293,7 +284,6 @@
 
 <script>
 import { ref, onMounted, computed } from 'vue';
-import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
@@ -301,7 +291,6 @@ import {
   UploadFilled,
   Upload,
   Download,
-  View,
   Delete,
   InfoFilled
 } from '@element-plus/icons-vue';
@@ -314,12 +303,10 @@ export default {
     UploadFilled,
     Upload,
     Download,
-    View,
     Delete,
     InfoFilled
   },
   setup() {
-    const router = useRouter();
     const { t } = useI18n();
 
     // 响应式数据
@@ -767,15 +754,6 @@ export default {
       }
     };
 
-    // 查看详情
-    const viewDetails = (row) => {
-      // 跳转到codon-card页面，并传递任务ID
-      router.push({
-        path: '/codon-card',
-        query: { taskId: row.id, source: 'codonw-tool' }
-      });
-    };
-
     // 删除分析
     const deleteAnalysis = async (row) => {
       try {
@@ -878,7 +856,6 @@ export default {
       getStatusText,
       formatTime,
       downloadResults,
-      viewDetails,
       deleteAnalysis,
       handleSizeChange,
       handleCurrentChange

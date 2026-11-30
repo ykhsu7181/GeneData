@@ -1,7 +1,6 @@
 import csv
 import gzip
 import hashlib
-import os
 import tarfile
 from collections import Counter
 from pathlib import Path
@@ -10,7 +9,6 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from files.models import Accession, DataFile
 from files.services.ingestion.file_parser import parse_ingestion_filename
 
 
@@ -21,8 +19,8 @@ FASTQ_EXTENSIONS = {"fastq", "fastaq", "fq"}
 
 class Command(BaseCommand):
     help = (
-        "Read-only audit of manual_files names, contents and database binding "
-        "readiness. This command never changes database rows or source files."
+        "Read-only audit of manual_files names and contents. "
+        "This command never queries the database or changes source files."
     )
 
     def add_arguments(self, parser):
@@ -47,14 +45,6 @@ class Command(BaseCommand):
             action="store_true",
             help="Raise CommandError after writing reports when invalid files are found.",
         )
-        parser.add_argument(
-            "--filesystem-only",
-            action="store_true",
-            help=(
-                "Skip all database lookups and validate filesystem names and contents only. "
-                "Useful before database credentials are available."
-            ),
-        )
 
     def handle(self, *args, **options):
         root = Path(options["path"] or settings.MANUAL_FILES_DIR).expanduser().resolve()
@@ -68,25 +58,13 @@ class Command(BaseCommand):
         output_dir.mkdir(parents=True, exist_ok=True)
 
         checksum_algorithm = options["checksum"]
-        filesystem_only = options["filesystem_only"]
-        registered_paths = {}
-        if not filesystem_only:
-            registered_paths = {
-                self.normalize_path(path): (is_current, file_id)
-                for path, is_current, file_id in DataFile.objects.values_list(
-                    "file_path", "is_current", "id"
-                )
-            }
-
         rows = []
         role_accession_counts = Counter()
         paths = sorted(path for path in root.rglob("*") if path.is_file())
         for path in paths:
             row = self.inspect_file(
                 path,
-                registered_paths=registered_paths,
                 checksum_algorithm=checksum_algorithm,
-                filesystem_only=filesystem_only,
             )
             rows.append(row)
             if row["file_role"] and row["accession"]:
@@ -111,7 +89,6 @@ class Command(BaseCommand):
             summary_path,
             root=root,
             checksum_algorithm=checksum_algorithm,
-            filesystem_only=filesystem_only,
             total=len(rows),
             counts=counts,
             detail_path=detail_path,
@@ -137,14 +114,10 @@ class Command(BaseCommand):
         self,
         path,
         *,
-        registered_paths,
         checksum_algorithm,
-        filesystem_only,
     ):
         parsed = parse_ingestion_filename(path.name)
         stat = path.stat()
-        normalized_path = self.normalize_path(path)
-        registered = registered_paths.get(normalized_path)
         row = {
             "status": "ok",
             "file_path": str(path),
@@ -155,15 +128,6 @@ class Command(BaseCommand):
             "extension": parsed["extension"] if parsed else self.extension_for(path.name),
             "checksum_algorithm": checksum_algorithm if checksum_algorithm != "none" else "",
             "checksum": "",
-            "accession_state": "not_checked",
-            "assembly_state": "not_checked",
-            "annotation_state": "not_checked",
-            "datafile_state": "not_checked" if filesystem_only else (
-                "current" if registered and registered[0]
-                else "inactive" if registered
-                else "unregistered"
-            ),
-            "datafile_id": registered[1] if registered else "",
             "issue_list": [],
         }
 
@@ -172,12 +136,6 @@ class Command(BaseCommand):
         if not parsed:
             self.add_issue(row, "warning", "unrecognized_filename")
         else:
-            if filesystem_only:
-                row["accession_state"] = "not_checked"
-                row["assembly_state"] = "not_checked"
-                row["annotation_state"] = "not_checked"
-            else:
-                self.inspect_database_context(row, parsed)
             if stat.st_size:
                 for severity, issue in self.validate_content(path, parsed):
                     self.add_issue(row, severity, issue)
@@ -185,41 +143,6 @@ class Command(BaseCommand):
         if checksum_algorithm != "none" and stat.st_size:
             row["checksum"] = self.checksum(path, checksum_algorithm)
         return row
-
-    def inspect_database_context(self, row, parsed):
-        accession = Accession.objects.filter(accession=parsed["accession_code"]).first()
-        if not accession:
-            row["accession_state"] = "missing"
-            row["assembly_state"] = "missing"
-            row["annotation_state"] = "missing"
-            self.add_issue(row, "error", "unknown_accession")
-            return
-
-        row["accession_state"] = "found"
-        assemblies = list(accession.assemblies.all()[:3])
-        row["assembly_state"] = self.context_state(assemblies)
-        if len(assemblies) > 1:
-            self.add_issue(row, "warning", "ambiguous_assembly_context")
-        elif not assemblies and parsed["file_role"] in {"genome", "genome_fasta", "genome_index", "annotation"}:
-            self.add_issue(row, "warning", "missing_assembly_context")
-
-        annotations = list(assemblies[0].annotations.all()[:3]) if len(assemblies) == 1 else []
-        row["annotation_state"] = self.context_state(annotations)
-        if parsed["file_role"] == "annotation":
-            if len(assemblies) != 1:
-                self.add_issue(row, "warning", "annotation_context_not_resolvable")
-            elif len(annotations) > 1:
-                self.add_issue(row, "warning", "ambiguous_annotation_context")
-            elif not annotations:
-                self.add_issue(row, "warning", "missing_annotation_context")
-
-    @staticmethod
-    def context_state(objects):
-        if not objects:
-            return "missing"
-        if len(objects) == 1:
-            return "unique"
-        return "ambiguous"
 
     def validate_content(self, path, parsed):
         role = parsed["file_role"]
@@ -345,10 +268,6 @@ class Command(BaseCommand):
         return parts[-1]
 
     @staticmethod
-    def normalize_path(path):
-        return os.path.normcase(os.path.abspath(os.path.normpath(str(path))))
-
-    @staticmethod
     def add_issue(row, severity, issue):
         row["issue_list"].append(issue)
         if SEVERITY_RANK[severity] > SEVERITY_RANK[row["status"]]:
@@ -359,8 +278,7 @@ class Command(BaseCommand):
         fields = [
             "status", "file_path", "file_name", "file_size", "file_role",
             "accession", "extension", "checksum_algorithm", "checksum",
-            "accession_state", "assembly_state", "annotation_state",
-            "datafile_state", "datafile_id", "issues",
+            "issues",
         ]
         with path.open("w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
@@ -373,7 +291,6 @@ class Command(BaseCommand):
         *,
         root,
         checksum_algorithm,
-        filesystem_only,
         total,
         counts,
         detail_path,
@@ -383,7 +300,7 @@ class Command(BaseCommand):
             f"generated_at\t{timezone.now().isoformat()}",
             f"manual_files_path\t{root}",
             "read_only\ttrue",
-            f"filesystem_only\t{str(filesystem_only).lower()}",
+            "filesystem_only\ttrue",
             f"checksum_algorithm\t{checksum_algorithm}",
             f"total\t{total}",
             f"ok\t{counts['ok']}",

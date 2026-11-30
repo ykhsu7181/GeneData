@@ -5,47 +5,19 @@ export const topNavItems = [
     path: '/dashboard'
   },
   {
-    key: 'accession',
-    labelKey: 'nav.accession',
-    path: '/accession-card'
-  },
-  {
-    key: 'assembly',
-    labelKey: 'nav.assembly',
-    path: '/assembly'
-  },
-  {
-    key: 'data',
-    labelKey: 'nav.data',
-    path: '/data-overview',
-    children: [
-      { labelKey: 'nav.dataOverview', path: '/data-overview' },
-      { labelKey: 'nav.researchGroupRawData', path: '/raw-data' }
-    ]
-  },
-  {
-    key: 'more',
-    labelKey: 'nav.more',
-    children: [
-      { labelKey: 'nav.annotation', path: '/annotation' },
-      { labelKey: 'nav.transcriptomeOverview', path: '/transcriptome-overview' }
-    ]
+    key: 'tools',
+    labelKey: 'nav.codonw',
+    path: '/tools/codonw'
   }
 ]
 
 const pathAliasMap = {
-  '/': '/dashboard',
-  '/annotation-card': '/annotation',
-  '/core-variable-blocks-card': '/core-variable-blocks',
-  '/accession-detail': '/accession-card'
+  '/': '/dashboard'
 }
 
 const groupMatchers = {
   home: ['/dashboard'],
-  accession: ['/accession-card', '/accession-detail', '/accession-map'],
-  assembly: ['/assembly'],
-  data: ['/data', '/data-chart', '/data-overview', '/raw-data'],
-  more: ['/annotation', '/annotation-card', '/transcriptome', '/transcriptome-overview']
+  tools: ['/tools/codonw']
 }
 
 export const normalizeTopNavPath = (path = '') => pathAliasMap[path] || path

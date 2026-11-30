@@ -3,8 +3,7 @@ import re
 
 from django.db import IntegrityError, transaction
 
-from files.models import DataFile, FileRelation
-from files.services.ingestion.roles import validate_file_role
+from files.models import DataFile
 
 
 FILE_CODE_PATTERN = re.compile(r"^FILE(\d+)$")
@@ -100,51 +99,6 @@ def _reuse_datafile(data_file, *, file_size, md5, normalized_path, dry_run):
             update_fields.append("updated_at")
             data_file.save(update_fields=update_fields)
     return data_file, False, True, updated
-
-
-def create_or_get_file_relation(
-    *,
-    data_file,
-    related_type,
-    related_id,
-    file_role,
-    related_code="",
-    dry_run=False,
-):
-    validate_file_role(file_role)
-    related_id = str(related_id)
-    if data_file.pk:
-        existing = FileRelation.objects.filter(
-            file=data_file,
-            related_type=related_type,
-            related_id=related_id,
-            file_role=file_role,
-        ).first()
-        if existing:
-            return existing, False, True
-
-    relation = FileRelation(
-        file=data_file,
-        related_type=related_type,
-        related_id=related_id,
-        related_code=related_code,
-        file_role=file_role,
-        is_primary=False,
-    )
-    if not dry_run:
-        with transaction.atomic():
-            relation, created = FileRelation.objects.get_or_create(
-                file=data_file,
-                related_type=related_type,
-                related_id=related_id,
-                file_role=file_role,
-                defaults={
-                    "related_code": related_code,
-                    "is_primary": False,
-                },
-            )
-        return relation, created, not created
-    return relation, True, False
 
 
 def make_next_file_code():

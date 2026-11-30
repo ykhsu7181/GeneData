@@ -1,56 +1,12 @@
-"""Lifecycle classification for every files Django management command."""
+"""Lifecycle classification for the small active ``files`` command surface."""
 
 ACTIVE = "active"
-RETAIN_AUDIT = "retain_audit"
-LEGACY_REPAIR = "legacy_repair"
-RETIRE_PENDING_USAGE_CONFIRMATION = "retire_pending_usage_confirmation"
-
-
 COMMAND_LIFECYCLE = {
-    "audit_file_relations": ACTIVE,
-    "audit_genome_transcriptome_readiness": ACTIVE,
-    "audit_datafile_access": ACTIVE,
-    "audit_datafile_asset_mapping_readiness": ACTIVE,
-    "audit_dataset_dataasset_mapping_dry_run": ACTIVE,
-    "audit_dataset_migration_readiness": ACTIVE,
-    "audit_external_api_readiness": ACTIVE,
-    "audit_public_fasta_indexes": ACTIVE,
-    "backfill_assembly_fasta_statistics": ACTIVE,
     "backfill_jbrowse_refname_aliases": ACTIVE,
     "backfill_datafile_sha256": ACTIVE,
-    "backfill_assembly_from_genome_relations": LEGACY_REPAIR,
-    "bind_manual_files": ACTIVE,
     "build_annotation_feature_indexes": ACTIVE,
     "build_fasta_indexes": ACTIVE,
     "build_jbrowse_indexes": ACTIVE,
-    "cleanup_placeholder_hierarchy": LEGACY_REPAIR,
-    "generate_hierarchy_manifests_from_file_list": ACTIVE,
-    "import_accession_external_mapping_manifest": ACTIVE,
-    "import_accession_hierarchy_metadata": LEGACY_REPAIR,
-    "import_accession_manifest": ACTIVE,
-    "import_accessions": LEGACY_REPAIR,
-    "import_annotation_manifest": ACTIVE,
-    "import_assembly_manifest": ACTIVE,
     "import_data_batch": ACTIVE,
-    "import_dataset_accession_manifest": ACTIVE,
-    "import_dataset_manifest": ACTIVE,
-    "import_incremental_hierarchy_manifest": ACTIVE,
-    "import_hierarchy_file_manifest": ACTIVE,
-    "import_raw_data_manifest": ACTIVE,
-    "import_sample_manifest": ACTIVE,
-    "issue_data_access_token": ACTIVE,
-    "migrate_placeholder_hierarchy": LEGACY_REPAIR,
-    "reconcile_assembly_annotation_context": LEGACY_REPAIR,
-    "refresh_dashboard_cache": ACTIVE,
-    "quarantine_invalid_manual_files": LEGACY_REPAIR,
-    "list_data_access_tokens": ACTIVE,
-    "publish_datafiles": ACTIVE,
-    "publish_external_datasets": ACTIVE,
-    "revoke_data_access_token": ACTIVE,
-    "scan_files": ACTIVE,
-    "seed_ir64_demo_hierarchy": RETIRE_PENDING_USAGE_CONFIRMATION,
-    "validate_new_file_structure": ACTIVE,
-    "validate_hierarchy_manifest_package": ACTIVE,
     "validate_manual_files": ACTIVE,
-    "validate_prjeb73710_relationships": RETAIN_AUDIT,
 }
