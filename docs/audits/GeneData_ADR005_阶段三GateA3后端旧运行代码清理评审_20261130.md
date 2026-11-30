@@ -12,7 +12,7 @@ supersedes: null
 
 Gate A3 已通过本地代码评审。未注册的旧 view、serializer、API v1、旧 service 和旧 management command 已从活动源码退出；保留能力不再导入 Dataset、Accession、Sample、Assembly、Annotation、FileRelation、四张固定 DataAsset 专业关系或旧 DataAccessToken。
 
-本结论只代表本地开发与评审完成。尚未独立提交、推送或运行远程 CI，也没有删除 model、字段、数据库表或历史 migration，更没有部署生产。
+实现已随 Gate A1/A2 在 commit `905c6d3` 独立提交并推送，GeneData CI #52 的 Django 与前端 job 均成功。没有删除 model、字段、数据库表或历史 migration，也没有部署生产。
 
 ## 2. 退出范围
 
@@ -57,7 +57,6 @@ Gate A3 已通过本地代码评审。未注册的旧 view、serializer、API v1
 
 ## 6. 明确未完成
 
-- 独立提交、推送和远程 CI；
 - Gate B 删除卡片和逐项审批；
 - 任何 model、字段、constraint、migration 或数据库表删除；
 - 生产部署、生产 migration 和真实数据验收；

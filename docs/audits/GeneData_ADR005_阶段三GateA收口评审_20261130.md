@@ -10,7 +10,7 @@ supersedes: null
 
 ## 1. 最终判断
 
-Gate A1、A2、A3 的**本地功能完成标准已经满足**，但 Gate A 的**独立交付尚未完成**。原因是当前整组变更还没有独立提交、推送和运行远程 CI。因此可以认定“旧活动入口清理完成并通过本地评审”，不能认定“Gate A 已完成交付”，也不能据此直接创建删除 migration。
+Gate A1、A2、A3 的功能和独立交付标准均已满足。整组变更已在 commit `905c6d3` 独立提交并推送，GeneData CI #52 的 Django 与前端 job 均成功。因此 Gate A 已完成交付，可以进入 Gate B 编写逐项删除卡片；仍不能据此直接创建或执行删除 migration。
 
 ## 2. 完成标准复核
 
@@ -23,7 +23,7 @@ Gate A1、A2、A3 的**本地功能完成标准已经满足**，但 Gate A 的**
 | 新仓保留能力 | 通过 | DataAsset 授权、导入、内部查询、JBrowse 资产交付/索引和 Context/Identifier/Project service 仍有回归测试 |
 | 独立归档边界 | 通过 | GenomeFile 410 archive 与 CodonW 独立能力继续保留 |
 | schema 状态 | 符合 Gate A 边界 | 未修改 model 或 migration；旧表仍在，等待 Gate B/C |
-| 独立交付 | 未完成 | 尚未提交、推送和运行远程 CI |
+| 独立交付 | 通过 | commit `905c6d3` 已推送；GeneData CI #52 成功 |
 
 ## 3. 评审纠正
 
@@ -39,4 +39,4 @@ P0 曾把旧 warehouse dashboard 和 `refresh_dashboard_cache` 判断为可保�
 
 ## 5. 下一步门槛
 
-先仅暂存 Gate A1-A3 的代码、测试和治理文档，独立提交并推送，再运行远程 CI。只有远程 CI 成功并补记交付状态后，才进入 Gate B 编写逐项删除卡片；Gate B 仍不自动授权任何删除 migration。
+进入 Gate B，为每个拟退出的旧 model、字段、constraint 和表建立删除卡片，逐项证明替代结构、活动调用为零、测试覆盖和回滚条件。Gate B 仍不自动授权任何删除 migration。

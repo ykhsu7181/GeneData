@@ -117,7 +117,7 @@ Gate A2 前端旧入口清理已完成本地开发与评审：Vue 路由、导�
 
 Gate A3 已完成本地开发与评审：未注册的旧 view、serializer、API v1、旧 Dataset/专业实体/Token service 和 39 个旧 management command 已退出；`validate_manual_files` 已收缩为不查询数据库的纯文件只读审计，`file_write_service` 已移除 FileRelation 写入。`files` 应用命令帮助面仅保留 7 个新仓或通用文件命令。
 
-Gate A 的活动 URL、前端路由、命令帮助面和保留 service 已满足本方案的本地完成标准，详见 Gate A3 及 Gate A 收口评审。当前仍只是 **本地开发与评审完成**：尚未独立提交、推送和运行远程 CI，因此 Gate A 交付尚未收口，当前代码不得部署生产，也不授权创建或执行任何删除 migration。
+Gate A 的活动 URL、前端路由、命令帮助面和保留 service 已满足本方案的完成标准，详见 Gate A3 及 Gate A 收口评审。Gate A1-A3 已在 commit `905c6d3` 独立提交并推送，GeneData CI #52 的 Django 与前端 job 均成功，因此 Gate A 交付已经收口。该结论不表示生产已部署，也不授权创建或执行任何删除 migration；下一步只能进入 Gate B 编写并审批逐项删除卡片。
 
 ### Gate B：G5 删除附录与逐项审批
 
