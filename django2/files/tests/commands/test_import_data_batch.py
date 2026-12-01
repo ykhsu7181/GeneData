@@ -171,3 +171,22 @@ class ImportDataBatchTests(TestCase):
         self.assertFalse(Project.objects.filter(project_code="P1").exists())
         self.assertFalse(DataAsset.objects.exists())
         self.assertFalse(DataFile.objects.exists())
+
+    def test_external_identifier_namespace_rejects_wrong_asset_profile(self):
+        self.valid_batch()
+        self.write_tsv(
+            "external_identifiers",
+            ["target_kind", "target_code", "namespace_key", "display_value"],
+            ["data_asset", "A1", "sra_run", "SRR123456"],
+        )
+
+        with self.assertRaises(CommandError):
+            self.run_batch("apply")
+
+        self.assertFalse(Project.objects.filter(project_code="P1").exists())
+        self.assertFalse(DataAsset.objects.exists())
+        self.assertFalse(DataFile.objects.exists())
+        self.assertIn(
+            "does not allow this DataAsset Profile",
+            (self.root / "reports" / "batch_errors.tsv").read_text(encoding="utf-8"),
+        )

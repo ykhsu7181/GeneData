@@ -23,6 +23,12 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
         ("table", "research_table", "2.0.0"):
             "3d1c55d57910354b2e52d98bfd2a6d02b0503960a2684d26ec12cf2bf8958c9e",
     }
+    LEGACY_NAMESPACE_DIGESTS = {
+        ("assembly_accession", "1.0.0"):
+            "10eee9d4746de901e65197643e5baa05f6ecd24e633f52c66d624ae1d952c92f",
+        ("sra_run", "1.0.0"):
+            "f9d682d8b38327af13b8d04fdc9ce7f1023c7cedec826148682b62580ec83392",
+    }
 
     def test_packaged_registry_loads_all_registry_kinds(self):
         registry = load_data_asset_registry()
@@ -42,12 +48,15 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
             registry.context_profile_keys,
             (
                 ("experiment", "basic_experiment"),
+                ("material", "basic_material"),
                 ("sample", "basic_sample"),
                 ("subject", "basic_subject"),
             ),
         )
         self.assertIn("uses_reference", registry.relation_keys)
+        self.assertIn("about_material", registry.relation_keys)
         self.assertIn("biosample", registry.namespace_keys)
+        self.assertIn("sra_experiment", registry.namespace_keys)
 
     def test_legacy_profile_digests_remain_stable_and_exactly_resolvable(self):
         registry = load_data_asset_registry()
@@ -62,6 +71,13 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
         )
         self.assertEqual(reference.schema_version, "2.0.0")
         self.assertEqual(reference.context_rules["assembly"].minimum, 1)
+        sample = registry.resolve_exact_context_profile(
+            "sample",
+            "basic_sample",
+            "1.0.0",
+            "1ffd555796f0ffaed498a056d21cc2492b30069b56bdb4500c5c3f99ab3e0eca",
+        )
+        self.assertEqual(sample.schema_version, "1.0.0")
 
     def test_target_profile_is_the_current_creation_contract(self):
         registry = load_data_asset_registry()
@@ -77,7 +93,12 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
         self.assertIn("supersedes", target.outgoing_relations)
         self.assertEqual(
             registry.get_profile("sequence", "reference_genome").schema_version,
-            "3.0.0",
+            "4.0.0",
+        )
+        current = registry.get_profile("sequence", "reference_genome")
+        self.assertEqual(
+            current.context_link_rules["about_material"].allowed_target_profiles,
+            ("material/basic_material",),
         )
 
     def test_exact_resolution_fails_closed_for_unknown_version_or_digest(self):
@@ -144,6 +165,19 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
             ),
             biosample,
         )
+        for (key, version), digest in self.LEGACY_NAMESPACE_DIGESTS.items():
+            with self.subTest(key=key):
+                legacy = registry.resolve_exact_namespace(key, version, digest)
+                self.assertEqual(legacy.digest, digest)
+                self.assertEqual(legacy.allowed_asset_profiles, ())
+        self.assertEqual(
+            registry.resolve_current_namespace("assembly_accession").allowed_asset_profiles,
+            ("sequence/reference_genome",),
+        )
+        self.assertEqual(
+            registry.resolve_current_namespace("sra_run").allowed_asset_profiles,
+            ("sequence/raw_read_collection",),
+        )
 
     def test_context_public_fields_and_relation_targets_are_registered(self):
         registry = load_data_asset_registry()
@@ -153,10 +187,56 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
         self.assertEqual(sample.public_metadata_fields, ("scientific_name", "tissue"))
         self.assertEqual(
             sample.outgoing_relations["collected_from"].allowed_target_profiles,
-            ("subject/basic_subject",),
+            ("subject/basic_subject", "material/basic_material"),
         )
         self.assertTrue(collected_from.acyclic)
         self.assertEqual(collected_from.cross_project_policy, "same_project")
+
+    def test_material_profile_metadata_is_strict_and_portable(self):
+        registry = load_data_asset_registry()
+        profile = registry.resolve_current_context_profile(
+            "material", "basic_material"
+        )
+        valid = {
+            "material_type": "cultivar",
+            "taxon": {
+                "scientific_name": "Oryza sativa",
+                "authority": "ncbi_taxonomy",
+                "identifier": "4530",
+            },
+            "subpopulation": "indica",
+            "stock_label": "IR64",
+            "origin": {
+                "country_code": "CN",
+                "region": "Hainan",
+                "latitude": 18.25,
+                "longitude": 109.5,
+            },
+        }
+
+        registry.validate_context_profile_metadata(profile, valid)
+        invalid_values = (
+            {},
+            {"material_type": "unknown_kind"},
+            {
+                "material_type": "cultivar",
+                "taxon": {
+                    "scientific_name": "Oryza sativa",
+                    "authority": "ncbi_taxonomy",
+                },
+            },
+            {
+                "material_type": "cultivar",
+                "origin": {"latitude": 91, "longitude": 109.5},
+            },
+            {"material_type": "cultivar", "origin": {"country_code": "cn"}},
+            {"material_type": "cultivar", "extra": "not allowed"},
+        )
+        for metadata in invalid_values:
+            with self.subTest(metadata=metadata), self.assertRaises(
+                DataAssetMetadataError
+            ):
+                registry.validate_context_profile_metadata(profile, metadata)
 
     def test_dynamic_asset_and_context_types_need_no_python_enumeration(self):
         package = self._base_package()
@@ -227,6 +307,34 @@ class DataAssetRegistryServiceTests(SimpleTestCase):
         updated = self._load_temporary(changed).get_profile("table", "generic_files")
 
         self.assertNotEqual(baseline.schema_digest, updated.schema_digest)
+
+    def test_namespace_asset_profile_restriction_is_generic_and_validated(self):
+        package = self._base_package()
+        namespace = package["namespace_registry.json"]["entries"][0]
+        namespace["allowed_asset_profiles"] = ["table/generic_files"]
+
+        registry = self._load_temporary(package)
+
+        self.assertEqual(
+            registry.resolve_current_namespace("local_id").allowed_asset_profiles,
+            ("table/generic_files",),
+        )
+
+        wrong_kind = deepcopy(package)
+        wrong_kind["namespace_registry.json"]["entries"][0][
+            "allowed_target_kinds"
+        ] = ["context"]
+        with self.assertRaisesRegex(
+            DataAssetRegistryError, "requires data_asset target kind"
+        ):
+            self._load_temporary(wrong_kind)
+
+        unknown_profile = deepcopy(package)
+        unknown_profile["namespace_registry.json"]["entries"][0][
+            "allowed_asset_profiles"
+        ] = ["sequence/missing"]
+        with self.assertRaisesRegex(DataAssetRegistryError, "Unknown target profile"):
+            self._load_temporary(unknown_profile)
 
     @staticmethod
     def _base_package():

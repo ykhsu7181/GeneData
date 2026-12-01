@@ -1,7 +1,7 @@
 {
   "registry_version": "3",
   "current_versions": {
-    "sequence/reference_genome": "3.0.0",
+    "sequence/reference_genome": "4.0.0",
     "feature/genome_annotation": "1.0.0",
     "sequence/raw_read_collection": "1.0.0",
     "image/microscopy_image_set": "3.0.0",
@@ -187,6 +187,50 @@
         "properties": {
           "annotation_method": {"type": "string", "minLength": 1},
           "feature_count": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "data_type_key": "sequence",
+      "profile_key": "reference_genome",
+      "profile_family": "reference_genome",
+      "schema_version": "4.0.0",
+      "deprecated": false,
+      "replacement": null,
+      "file_role_rules": {
+        "genome_fasta": {"class": "core", "min": 1, "max": 1},
+        "fasta_index": {"class": "auxiliary", "min": 0, "max": 1},
+        "compression_index": {"class": "auxiliary", "min": 0, "max": 1},
+        "metadata": {"class": "auxiliary", "min": 0, "max": null}
+      },
+      "context_rules": {},
+      "context_link_rules": {
+        "about_material": {
+          "allowed_target_profiles": ["material/basic_material"],
+          "min": 0,
+          "max": 1
+        }
+      },
+      "outgoing_relations": {
+        "supersedes": {
+          "allowed_target_profiles": ["sequence/reference_genome"],
+          "min": 0,
+          "max": 1
+        }
+      },
+      "public_metadata_fields": ["assembly_method", "coverage"],
+      "metadata_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "assembly_method": {"type": "string", "minLength": 1},
+          "sequencing_platforms": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "uniqueItems": true
+          },
+          "coverage": {"type": "number", "minimum": 0}
         },
         "additionalProperties": false
       }

@@ -46,7 +46,7 @@ NAMESPACE_FIELDS = frozenset(
     {
         "key", "version", "name", "deprecated", "replacement", "pattern",
         "normalization", "resolver_url_template", "allowed_target_kinds",
-        "allowed_context_types",
+        "allowed_context_types", "allowed_asset_profiles",
     }
 )
 SAFE_NORMALIZATIONS = frozenset(
@@ -159,6 +159,7 @@ class NamespaceRule:
     resolver_url_template: str
     allowed_target_kinds: Tuple[str, ...]
     allowed_context_types: Tuple[str, ...]
+    allowed_asset_profiles: Tuple[str, ...]
     deprecated: bool
     replacement: Optional[str]
 
@@ -404,6 +405,7 @@ def _load_registry_package(directory):
     _validate_key_replacements(relation_rules, relation_current, "Relation rule")
     _validate_key_replacements(namespace_rules, namespace_current, "Namespace")
     _validate_profile_relation_references(asset_profiles, context_profiles, relation_current)
+    _validate_namespace_profile_references(namespace_rules, asset_profiles)
     versions = {
         asset_data["registry_version"], context_data["registry_version"],
         relation_data["registry_version"], namespace_data["registry_version"],
@@ -649,6 +651,14 @@ def _parse_namespace_rule(raw_rule, *, context):
         raise DataAssetRegistryError(
             f"{context}.allowed_context_types requires context target kind"
         )
+    asset_profiles = _parse_profile_reference_list(
+        raw_rule.get("allowed_asset_profiles", []),
+        f"{context}.allowed_asset_profiles",
+    )
+    if asset_profiles and "data_asset" not in targets:
+        raise DataAssetRegistryError(
+            f"{context}.allowed_asset_profiles requires data_asset target kind"
+        )
     deprecated = _optional_bool(raw_rule, "deprecated", context, False)
     replacement = _optional_key(raw_rule.get("replacement"), f"{context}.replacement")
     if replacement and not deprecated:
@@ -660,10 +670,15 @@ def _parse_namespace_rule(raw_rule, *, context):
         "allowed_context_types": list(context_types), "deprecated": deprecated,
         "replacement": replacement,
     }
+    # Keep historical Namespace digests stable when the optional restriction
+    # did not exist in the stored contract.
+    if "allowed_asset_profiles" in raw_rule:
+        contract["allowed_asset_profiles"] = list(asset_profiles)
     return NamespaceRule(
         key=key, version=version, name=name, pattern=pattern,
         normalization=normalization, resolver_url_template=resolver,
         allowed_target_kinds=targets, allowed_context_types=context_types,
+        allowed_asset_profiles=asset_profiles,
         deprecated=deprecated, replacement=replacement, digest=_digest(contract),
     )
 
@@ -803,6 +818,19 @@ def _validate_profile_relation_references(asset_profiles, context_profiles, rela
         for relation_key, rule in profile.outgoing_relations.items():
             _require_relation(relation_key, current_relations, profile.profile_key)
             _require_known_targets(rule.allowed_target_profiles, context_refs, profile.profile_key)
+
+
+def _validate_namespace_profile_references(namespace_rules, asset_profiles):
+    asset_refs = {
+        f"{profile.data_type_key}/{profile.profile_key}"
+        for profile in asset_profiles.values()
+    }
+    for namespace in namespace_rules.values():
+        _require_known_targets(
+            namespace.allowed_asset_profiles,
+            asset_refs,
+            f"Namespace {namespace.key}@{namespace.version}",
+        )
 
 
 def _require_relation(key, known, profile_key):

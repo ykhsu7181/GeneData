@@ -2,8 +2,9 @@
   "registry_version": "3",
   "current_versions": {
     "subject/basic_subject": "1.0.0",
-    "sample/basic_sample": "1.0.0",
-    "experiment/basic_experiment": "1.0.0"
+    "sample/basic_sample": "2.0.0",
+    "experiment/basic_experiment": "1.0.0",
+    "material/basic_material": "1.0.0"
   },
   "entries": [
     {
@@ -75,6 +76,103 @@
           "instrument": {"type": "string", "minLength": 1},
           "protocol": {"type": "string"}
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "context_type_key": "sample",
+      "profile_key": "basic_sample",
+      "profile_family": "sample",
+      "schema_version": "2.0.0",
+      "deprecated": false,
+      "replacement": null,
+      "outgoing_relations": {
+        "collected_from": {
+          "allowed_target_profiles": [
+            "subject/basic_subject",
+            "material/basic_material"
+          ],
+          "min": 0,
+          "max": null
+        },
+        "used_in": {
+          "allowed_target_profiles": ["experiment/basic_experiment"],
+          "min": 0,
+          "max": null
+        }
+      },
+      "public_metadata_fields": ["scientific_name", "tissue"],
+      "metadata_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "scientific_name": {"type": "string", "minLength": 1},
+          "tissue": {"type": "string", "minLength": 1},
+          "collection_method": {"type": "string", "minLength": 1},
+          "treatment": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "context_type_key": "material",
+      "profile_key": "basic_material",
+      "profile_family": "material",
+      "schema_version": "1.0.0",
+      "deprecated": false,
+      "replacement": null,
+      "outgoing_relations": {},
+      "public_metadata_fields": ["material_type", "taxon"],
+      "metadata_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "material_type": {
+            "type": "string",
+            "enum": [
+              "accession",
+              "cultivar",
+              "strain",
+              "isolate",
+              "line",
+              "stock",
+              "clone",
+              "cell_line",
+              "other"
+            ]
+          },
+          "taxon": {
+            "type": "object",
+            "properties": {
+              "scientific_name": {"type": "string", "minLength": 1},
+              "authority": {"type": "string", "enum": ["ncbi_taxonomy"]},
+              "identifier": {"type": "string", "pattern": "^[1-9][0-9]*$"}
+            },
+            "required": ["scientific_name"],
+            "dependentRequired": {
+              "authority": ["identifier"],
+              "identifier": ["authority"]
+            },
+            "additionalProperties": false
+          },
+          "subpopulation": {"type": "string", "minLength": 1},
+          "stock_label": {"type": "string", "minLength": 1},
+          "origin": {
+            "type": "object",
+            "properties": {
+              "country_code": {"type": "string", "pattern": "^[A-Z]{2}$"},
+              "region": {"type": "string", "minLength": 1},
+              "latitude": {"type": "number", "minimum": -90, "maximum": 90},
+              "longitude": {"type": "number", "minimum": -180, "maximum": 180}
+            },
+            "dependentRequired": {
+              "latitude": ["longitude"],
+              "longitude": ["latitude"]
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["material_type"],
         "additionalProperties": false
       }
     }

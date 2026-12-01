@@ -3,8 +3,11 @@
   "current_versions": {
     "bioproject": "1.0.0",
     "biosample": "1.0.0",
-    "assembly_accession": "1.0.0",
-    "sra_run": "1.0.0",
+    "assembly_accession": "2.0.0",
+    "sra_run": "2.0.0",
+    "sra_study": "1.0.0",
+    "sra_sample": "1.0.0",
+    "sra_experiment": "1.0.0",
     "doi": "1.0.0"
   },
   "entries": [
@@ -57,6 +60,32 @@
       "allowed_context_types": []
     },
     {
+      "key": "assembly_accession",
+      "version": "2.0.0",
+      "name": "INSDC Assembly accession",
+      "deprecated": false,
+      "replacement": null,
+      "pattern": "^(GCA|GCF)_\\d+\\.\\d+$",
+      "normalization": "strip_uppercase",
+      "resolver_url_template": "https://www.ncbi.nlm.nih.gov/datasets/genome/{value}",
+      "allowed_target_kinds": ["data_asset"],
+      "allowed_context_types": [],
+      "allowed_asset_profiles": ["sequence/reference_genome"]
+    },
+    {
+      "key": "sra_run",
+      "version": "2.0.0",
+      "name": "INSDC sequencing run",
+      "deprecated": false,
+      "replacement": null,
+      "pattern": "^(SRR|ERR|DRR)\\d+$",
+      "normalization": "strip_uppercase",
+      "resolver_url_template": "https://www.ncbi.nlm.nih.gov/sra/{value}",
+      "allowed_target_kinds": ["data_asset"],
+      "allowed_context_types": [],
+      "allowed_asset_profiles": ["sequence/raw_read_collection"]
+    },
+    {
       "key": "doi",
       "version": "1.0.0",
       "name": "Digital Object Identifier",
@@ -67,6 +96,42 @@
       "resolver_url_template": "https://doi.org/{value}",
       "allowed_target_kinds": ["data_asset"],
       "allowed_context_types": []
+    },
+    {
+      "key": "sra_study",
+      "version": "1.0.0",
+      "name": "INSDC sequencing study",
+      "deprecated": false,
+      "replacement": null,
+      "pattern": "^(SRP|ERP|DRP)\\d+$",
+      "normalization": "strip_uppercase",
+      "resolver_url_template": "https://www.ncbi.nlm.nih.gov/sra/{value}",
+      "allowed_target_kinds": ["project"],
+      "allowed_context_types": []
+    },
+    {
+      "key": "sra_sample",
+      "version": "1.0.0",
+      "name": "INSDC sequencing sample",
+      "deprecated": false,
+      "replacement": null,
+      "pattern": "^(SRS|ERS|DRS)\\d+$",
+      "normalization": "strip_uppercase",
+      "resolver_url_template": "https://www.ncbi.nlm.nih.gov/sra/{value}",
+      "allowed_target_kinds": ["context"],
+      "allowed_context_types": ["sample"]
+    },
+    {
+      "key": "sra_experiment",
+      "version": "1.0.0",
+      "name": "INSDC sequencing experiment",
+      "deprecated": false,
+      "replacement": null,
+      "pattern": "^(SRX|ERX|DRX)\\d+$",
+      "normalization": "strip_uppercase",
+      "resolver_url_template": "https://www.ncbi.nlm.nih.gov/sra/{value}",
+      "allowed_target_kinds": ["context"],
+      "allowed_context_types": ["experiment"]
     }
   ]
 }

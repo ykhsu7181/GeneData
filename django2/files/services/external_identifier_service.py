@@ -40,18 +40,13 @@ def add_external_identifier(
         raise ExternalIdentifierServiceError(str(exc)) from exc
     if namespace.deprecated:
         raise ExternalIdentifierServiceError("A deprecated namespace cannot be selected.")
-    if target_kind not in namespace.allowed_target_kinds:
-        raise ExternalIdentifierServiceError("The namespace does not allow this target kind.")
-    if target_kind == "context" and namespace.allowed_context_types:
-        if target.context_type_key not in namespace.allowed_context_types:
-            raise ExternalIdentifierServiceError(
-                "The namespace does not allow this Context type."
-            )
+    _validate_namespace_target(namespace, target_kind, target)
 
     with transaction.atomic():
         lock_project_for_core_write(owning_project.pk)
         locked_target = _lock_target(target_kind, target)
         _require_target_edit(target_kind, locked_target, owning_project, actor)
+        _validate_namespace_target(namespace, target_kind, locked_target)
         before = _target_snapshot(target_kind, locked_target)
         try:
             identifier = ExternalIdentifier.objects.create(
@@ -71,6 +66,24 @@ def add_external_identifier(
             ) from exc
         _audit_target_change(target_kind, locked_target, actor, before)
         return identifier
+
+
+def _validate_namespace_target(namespace, target_kind, target):
+    if target_kind not in namespace.allowed_target_kinds:
+        raise ExternalIdentifierServiceError(
+            "The namespace does not allow this target kind."
+        )
+    if target_kind == "context" and namespace.allowed_context_types:
+        if target.context_type_key not in namespace.allowed_context_types:
+            raise ExternalIdentifierServiceError(
+                "The namespace does not allow this Context type."
+            )
+    if target_kind == "data_asset" and namespace.allowed_asset_profiles:
+        profile_ref = f"{target.data_type_key}/{target.profile_key}"
+        if profile_ref not in namespace.allowed_asset_profiles:
+            raise ExternalIdentifierServiceError(
+                "The namespace does not allow this DataAsset Profile."
+            )
 
 
 def remove_external_identifier(*, identifier, actor):

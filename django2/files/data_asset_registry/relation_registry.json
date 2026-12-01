@@ -7,7 +7,8 @@
     "about_subject": "1.0.0",
     "produced_by_experiment": "1.0.0",
     "collected_from": "1.0.0",
-    "used_in": "1.0.0"
+    "used_in": "1.0.0",
+    "about_material": "1.0.0"
   },
   "entries": [
     {
@@ -110,6 +111,21 @@
       "directed": true,
       "self_link": "forbidden",
       "acyclic": true,
+      "cross_project_policy": "same_project",
+      "same_profile_family": false,
+      "outgoing_max": null,
+      "incoming_max": null
+    },
+    {
+      "key": "about_material",
+      "version": "1.0.0",
+      "deprecated": false,
+      "replacement": null,
+      "source_kind": "data_asset",
+      "target_kind": "context",
+      "directed": true,
+      "self_link": "forbidden",
+      "acyclic": false,
       "cross_project_policy": "same_project",
       "same_profile_family": false,
       "outgoing_max": null,

@@ -161,6 +161,7 @@ def update_data_asset_draft(
                     raise DataAssetServiceError(
                         "A deprecated DataAsset profile cannot be selected."
                     )
+                _validate_existing_external_identifiers(locked, profile, registry)
                 _reject_reused_profile_version(profile)
             registry.validate_asset_profile_metadata(profile, next_metadata)
         except DataAssetRegistryError as exc:
@@ -216,6 +217,28 @@ def update_data_asset_draft(
             asset=locked, before_content=before, after_content=after,
         )
         return locked
+
+
+def _validate_existing_external_identifiers(asset, profile, registry):
+    profile_ref = f"{profile.data_type_key}/{profile.profile_key}"
+    for identifier in asset.external_identifiers.all():
+        try:
+            namespace = registry.resolve_exact_namespace(
+                identifier.namespace_key,
+                identifier.namespace_version,
+                identifier.namespace_digest,
+            )
+        except DataAssetRegistryError as exc:
+            raise DataAssetServiceError(
+                "An existing external identifier has an unknown Namespace contract."
+            ) from exc
+        if (
+            namespace.allowed_asset_profiles
+            and profile_ref not in namespace.allowed_asset_profiles
+        ):
+            raise DataAssetServiceError(
+                "Existing external identifiers are invalid for the new DataAsset Profile."
+            )
 
 
 def transition_data_asset(*, asset, actor, action, reason="", registry=None):
