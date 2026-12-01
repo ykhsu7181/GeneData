@@ -2,8 +2,6 @@ from django.contrib import admin
 from django.test import SimpleTestCase
 from django.urls import Resolver404, resolve
 
-from files.models import Accession
-
 
 class Phase3GateA1RouteRetirementTestCase(SimpleTestCase):
     retired_paths = (
@@ -41,4 +39,8 @@ class Phase3GateA1RouteRetirementTestCase(SimpleTestCase):
             resolve("/gd/api/warehouse/dashboard/")
 
     def test_legacy_accession_is_not_registered_in_django_admin(self):
-        self.assertFalse(admin.site.is_registered(Accession))
+        registered_model_names = {
+            (model._meta.app_label, model._meta.model_name)
+            for model in admin.site._registry
+        }
+        self.assertNotIn(("files", "accession"), registered_model_names)

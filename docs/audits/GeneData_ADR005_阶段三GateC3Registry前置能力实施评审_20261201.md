@@ -87,3 +87,31 @@ supersedes: null
 4. CI 成功后再重新评估并申请 C3 旧专业实体删除批准。
 
 不得在此阶段执行 C1/C2 migration、创建 C3 删除 migration、操作生产数据库或部署生产。
+
+## 7. 独立交付与远程 CI 结果
+
+2026-12-01，本实现已完成独立交付：
+
+- commit：`0c86c81faa0dba4040a3813291442a1366a77a71`；
+- 已推送到 `feature/external-tool-data-api-v1`；
+- 推送后 HEAD 与上游分歧为 `0 0`；
+- GeneData CI run：`46552573447`；
+- `Django checks and tests`：success；
+- `Frontend behavior and build`：success。
+
+CI 地址：<https://github.com/ykhsu7181/GeneData/actions/runs/46552573447>。
+
+因此 C3 Registry 前置能力已经完成“开发、评审、提交、推送、CI”收口。后续复评发现三个测试入口仍直接导入旧专业模型，因此另行实施非破坏性的 C3-T0 测试去耦。
+
+## 8. C3-T0 本地实施状态
+
+2026-12-01，C3-T0 已完成本地实施：
+
+- 删除旧 `Accession/Assembly/Annotation/Sample` 正向模型测试；
+- 删除 `test_external_accession_mapping_models.py`，由现有新结构测试继续承担目标语义回归；
+- admin 退役测试改为不导入 `Accession` 的注册表断言；
+- 保留 Gate A3 旧名称负向扫描；
+- Django check 无问题，migration 漂移检查无变化；
+- 18 项定向测试通过；完整 `files` 回归 238 项通过、1 项既有跳过。
+
+本次没有删除 model、没有新增 migration、没有操作开发或生产数据库，也没有批准 C3 schema 删除。C3-T0 独立交付评审已通过，尚待提交推送和远程 CI。
