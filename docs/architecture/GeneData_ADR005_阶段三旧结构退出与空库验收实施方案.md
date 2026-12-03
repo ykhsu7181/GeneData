@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第三阶段：旧结构退出与空库验收实施方案
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-03
 supersedes: null
 ---
 
@@ -170,6 +170,8 @@ C2 已获正式批准并完成本地实现：新增正向 migration `0034_phase3
 Gate C 完成标准：当前 model 与目标 schema 一致，活动代码扫描只允许历史 migration、文档和明确归档证据出现旧名称。
 
 ### Gate D：G5 空库验证
+
+Gate D/G5 独立实施方案和技术评审已于 2026-12-03 编写完成；用户随后正式批准 Gate D0/G5 工作流实现。现有 `ci.yml` 已增加默认关闭、仅手动启用的 G5 job，并已增加最终 schema 回归测试；本地检查和完整 `files` 回归通过，独立交付评审无阻断项。当前允许精确暂存、独立提交推送并先运行普通 CI；首次 G5 仍需普通 CI 成功后单独批准，当前未执行空库、开发或生产 migration。
 
 在独立的空 MySQL 8.0 实例执行：
 

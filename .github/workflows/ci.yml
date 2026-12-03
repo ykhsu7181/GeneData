@@ -7,12 +7,23 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      run_g5:
+        description: Run ADR-005 Gate D/G5 isolated empty-database validation
+        required: true
+        default: false
+        type: boolean
+      expected_commit:
+        description: Exact commit SHA required when run_g5 is enabled
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: genedata-ci-${{ github.ref }}
+  group: genedata-ci-${{ github.event_name == 'workflow_dispatch' && inputs.run_g5 && 'g5' || 'standard' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -97,3 +108,189 @@ jobs:
 
       - name: Build production frontend
         run: npm run build
+
+  g5-empty-database:
+    name: ADR-005 Gate D/G5 empty database validation
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_g5 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      mysql:
+        image: mysql:8.0.45
+        env:
+          MYSQL_DATABASE: gene_manage_g5_empty
+          MYSQL_ROOT_PASSWORD: g5-ci-root-password
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pg5-ci-root-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: django2
+    env:
+      DJANGO_SECRET_KEY: g5-ci-only-secret-key-with-more-than-fifty-unique-characters-123456789
+      GENEDATA_DB_NAME: gene_manage_g5_empty
+      GENEDATA_DB_USER: root
+      GENEDATA_DB_PASSWORD: g5-ci-root-password
+      GENEDATA_DB_HOST: 127.0.0.1
+      GENEDATA_DB_PORT: 3306
+      GENEDATA_LOG_PATH: /tmp/genedata-g5.log
+      G5_DB_EMPTY: gene_manage_g5_empty
+      G5_DB_GUARD: gene_manage_g5_guard
+      G5_EVIDENCE_DIR: /tmp/genedata-g5-evidence
+      MYSQL_PWD: g5-ci-root-password
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify fixed source and isolated database targets
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          actual_commit=$(git rev-parse HEAD)
+          test -n "$EXPECTED_COMMIT"
+          test "$actual_commit" = "$EXPECTED_COMMIT"
+          test "$GENEDATA_DB_HOST" = "127.0.0.1"
+          test "$GENEDATA_DB_NAME" = "$G5_DB_EMPTY"
+          test "$G5_DB_EMPTY" = "gene_manage_g5_empty"
+          test "$G5_DB_GUARD" = "gene_manage_g5_guard"
+          test "$G5_DB_EMPTY" != "gene_manage"
+          test "$G5_DB_GUARD" != "gene_manage"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: django2/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+
+      - name: Record environment and run D0 preflight
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$G5_EVIDENCE_DIR"
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'expected_commit=%s\n' "$EXPECTED_COMMIT"
+            python --version
+            python -m django --version
+            python -c "import pymysql; print('PyMySQL=' + pymysql.__version__)"
+            mysql --version
+            mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e 'SELECT VERSION()'
+          } > "$G5_EVIDENCE_DIR/environment.txt"
+          python manage.py check > "$G5_EVIDENCE_DIR/django_check.txt" 2>&1
+          python manage.py makemigrations --check --dry-run files > "$G5_EVIDENCE_DIR/migration_drift_check.txt" 2>&1
+          python manage.py migrate --plan > "$G5_EVIDENCE_DIR/migration_plan_before.txt" 2>&1
+          touch "$G5_EVIDENCE_DIR/d0.passed"
+
+      - name: Run D1 empty-database migration and schema validation
+        run: |
+          set -euo pipefail
+          before_count=$(mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$G5_DB_EMPTY'")
+          test "$before_count" = "0"
+          python manage.py migrate --noinput > "$G5_EVIDENCE_DIR/migrate_empty.log" 2>&1
+          python manage.py showmigrations files > "$G5_EVIDENCE_DIR/showmigrations_after.txt" 2>&1
+          grep -F '[X] 0036_phase3_c4_remove_legacy_data_access_token' "$G5_EVIDENCE_DIR/showmigrations_after.txt"
+          python manage.py test files.tests.regression.test_phase3_gate_d_final_schema --noinput > "$G5_EVIDENCE_DIR/schema_assertions.txt" 2>&1
+          python manage.py test files --noinput > "$G5_EVIDENCE_DIR/tests.txt" 2>&1
+          python manage.py check --deploy --fail-level ERROR --settings=filemanager.settings_production > "$G5_EVIDENCE_DIR/deploy_check.txt" 2>&1
+          touch "$G5_EVIDENCE_DIR/d1.passed"
+
+      - name: Export D1 schema evidence
+        run: |
+          set -euo pipefail
+          mysqldump --no-data --skip-comments --skip-dump-date --no-tablespaces -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" "$G5_DB_EMPTY" > "$G5_EVIDENCE_DIR/schema.sql"
+          {
+            printf 'table_name\n'
+            mysql --batch --raw --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$G5_DB_EMPTY' ORDER BY table_name"
+          } > "$G5_EVIDENCE_DIR/tables.tsv"
+          {
+            printf 'table_name\tcolumn_name\tcolumn_type\tis_nullable\n'
+            mysql --batch --raw --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT table_name,column_name,column_type,is_nullable FROM information_schema.columns WHERE table_schema='$G5_DB_EMPTY' ORDER BY table_name,ordinal_position"
+          } > "$G5_EVIDENCE_DIR/columns.tsv"
+          {
+            printf 'table_name\tconstraint_name\tconstraint_type\n'
+            mysql --batch --raw --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT table_name,constraint_name,constraint_type FROM information_schema.table_constraints WHERE table_schema='$G5_DB_EMPTY' ORDER BY table_name,constraint_name"
+          } > "$G5_EVIDENCE_DIR/constraints.tsv"
+          {
+            printf 'table_name\tindex_name\tnon_unique\tcolumn_name\tsequence\n'
+            mysql --batch --raw --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT table_name,index_name,non_unique,column_name,seq_in_index FROM information_schema.statistics WHERE table_schema='$G5_DB_EMPTY' ORDER BY table_name,index_name,seq_in_index"
+          } > "$G5_EVIDENCE_DIR/indexes.tsv"
+
+      - name: Run D2 legacy-token guard validation
+        run: |
+          set -euo pipefail
+          mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "CREATE DATABASE $G5_DB_GUARD CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          GENEDATA_DB_NAME="$G5_DB_GUARD" python manage.py migrate files 0035 --noinput > "$G5_EVIDENCE_DIR/migrate_guard_to_0035.log" 2>&1
+          mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" "$G5_DB_GUARD" -e "INSERT INTO data_access_token (name,token_prefix,token_hash,scopes,access_tier,created_at,updated_at) VALUES ('g5 synthetic guard','g5guard','0000000000000000000000000000000000000000000000000000000000000000',JSON_ARRAY(),'public',UTC_TIMESTAMP(),UTC_TIMESTAMP())"
+          set +e
+          GENEDATA_DB_NAME="$G5_DB_GUARD" python manage.py migrate files 0036 --noinput > "$G5_EVIDENCE_DIR/guard_failure.log" 2>&1
+          guard_rc=$?
+          set -e
+          test "$guard_rc" -ne "0"
+          grep -F 'data_access_token=1' "$G5_EVIDENCE_DIR/guard_failure.log"
+          migration_count=$(mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" "$G5_DB_GUARD" -e "SELECT COUNT(*) FROM django_migrations WHERE app='files' AND name='0036_phase3_c4_remove_legacy_data_access_token'")
+          token_count=$(mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" "$G5_DB_GUARD" -e 'SELECT COUNT(*) FROM data_access_token')
+          table_count=$(mysql --batch --skip-column-names -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" -u "$GENEDATA_DB_USER" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$G5_DB_GUARD' AND table_name='data_access_token'")
+          test "$migration_count" = "0"
+          test "$token_count" = "1"
+          test "$table_count" = "1"
+          {
+            printf 'check\tvalue\n'
+            printf 'guard_return_code\t%s\n' "$guard_rc"
+            printf '0036_migration_rows\t%s\n' "$migration_count"
+            printf 'legacy_token_rows\t%s\n' "$token_count"
+            printf 'legacy_token_tables\t%s\n' "$table_count"
+          } > "$G5_EVIDENCE_DIR/guard_state_after.tsv"
+          touch "$G5_EVIDENCE_DIR/d2.passed"
+
+      - name: Finalize and scan G5 evidence
+        id: finalize_g5_evidence
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$G5_EVIDENCE_DIR"
+          phase_status() {
+            if test -f "$G5_EVIDENCE_DIR/$1.passed"; then
+              printf 'passed'
+            else
+              printf 'not completed'
+            fi
+          }
+          cat > "$G5_EVIDENCE_DIR/run_summary.md" <<'EOF'
+          # ADR-005 Gate D / G5 run summary
+
+          - Development database migration: not executed
+          - Production database migration: not executed
+          - Production deployment and real-data validation: not executed
+          EOF
+          {
+            printf '%s\n' "- D0 fixed-source and isolated-target preflight: $(phase_status d0)"
+            printf '%s\n' "- D1 empty migration, schema assertions and files tests: $(phase_status d1)"
+            printf '%s\n' "- D2 files.0036 non-empty guard validation: $(phase_status d2)"
+          } >> "$G5_EVIDENCE_DIR/run_summary.md"
+          if grep -R -E -n 'g5-ci-root-password|gh[pousr]_[A-Za-z0-9_]+|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|mysql://[^[:space:]]+@' "$G5_EVIDENCE_DIR"; then
+            echo 'Sensitive value found in G5 evidence; refusing artifact upload.' >&2
+            exit 1
+          fi
+          (cd "$G5_EVIDENCE_DIR" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd "$G5_EVIDENCE_DIR" && sha256sum -c SHA256SUMS)
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
+
+      - name: Upload G5 evidence
+        if: ${{ always() && steps.finalize_g5_evidence.outputs.safe == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: adr005-g5-${{ github.sha }}
+          path: /tmp/genedata-g5-evidence
+          retention-days: 7
+          if-no-files-found: error
