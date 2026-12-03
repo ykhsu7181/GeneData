@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第三阶段 Gate C4 旧 Token 退出实施前审计与审批申请
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 supersedes: null
 ---
 
@@ -10,7 +10,7 @@ supersedes: null
 
 ## 1. 当前结论
 
-Gate C4 已于 2026-12-02 获得用户正式批准，并已在限定范围内完成本地实施与回归验证。
+Gate C4 已于 2026-12-02 获得用户正式批准，并已完成限定实施、独立交付评审、独立提交、推送和远程 CI。
 
 当前 model 已删除 `DataAccessToken`，新增正向 migration `0036_phase3_c4_remove_legacy_data_access_token`，并完成旧测试退出、非用户 principal 拒绝回归、schema 回归和空表守卫测试。活动 URL、前端、service、management command、认证类和 throttle 均未使用旧 Token；新仓授权服务继续只接受有效 Django 用户，并以 `ProjectMembership`、资产状态和可见性完成授权。
 
@@ -22,7 +22,9 @@ Gate C4 已于 2026-12-02 获得用户正式批准，并已在限定范围内完
 - 当前 HEAD：`f771b0e0c9ff5fe639aebed92aa5d6526b5a7c05`；
 - C3 代码交付：commit `a56d04a611d6491f400f1c9ef0f093be27b0ae43`，GeneData CI run `46844477491` 成功；
 - C3 状态记录：commit `f771b0e0c9ff5fe639aebed92aa5d6526b5a7c05`，已推送，上游分歧 `0 0`；
-- 当前开发库 migration 记录：`0024_datafile_access_policy_and_token` 已应用，`0025` 至 `0035` 未应用；该检查只读取 migration 状态，没有改变 schema。
+- C4 代码及治理交付：commit `5a2e482fad0a2ecb75d6a351399a4d3c6d2c18a1`，已推送，上游分歧 `0 0`；
+- GeneData CI run `47005053343`：`Django checks and tests` 与 `Frontend behavior and build` 均成功；
+- 实施前只读检查确认开发库 migration 记录停在 `0024_datafile_access_policy_and_token`；`0025` 至当时最新的 `0035` 均未应用。C4 开发交付后也未执行新增的 `0036`，没有改变开发库 schema。
 
 上述开发库状态不代表生产状态，也不授权在开发库或生产库执行任何 migration。
 
@@ -44,8 +46,8 @@ Gate C4 已于 2026-12-02 获得用户正式批准，并已在限定范围内完
 
 | 调用面 | 当前事实 | C4 处置 |
 | --- | --- | --- |
-| `files.models.DataAccessToken` | 仍定义模型、scope、签发、hash、认证、过期和撤销逻辑 | 获批后删除 |
-| `data_access_token` 表 | 由历史 migration `0024` 创建 | `0036` 空表守卫通过后删除 |
+| `files.models.DataAccessToken` | 已从当前 model 删除；历史 migration 仍保留名称 | 已完成代码退出 |
+| `data_access_token` 表 | 历史 migration `0024` 创建；开发和生产数据库未执行 `0036` | 仅在另行批准的隔离实例或环境中由 `0036` 空表守卫通过后删除 |
 | 活动 URL/API | 未注册 Token 签发、列出、撤销或认证入口 | 保持为零，不新增兼容入口 |
 | 活动 service | 不导入 Token；新仓授权只接受有效 Django 用户 | 保持唯一用户/项目授权路径 |
 | management command | 未发现 Token 签发、列出或撤销命令 | 保持为零 |
@@ -109,10 +111,10 @@ python manage.py check --deploy --fail-level ERROR --settings=filemanager.settin
 - 生产设置检查：0 个错误；保留既有 HSTS 与 SSL redirect 两项警告；
 - 测试使用 Django 隔离测试数据库，并在结束后销毁；
 - 未执行 migration，未改变开发或生产 schema；
-- 远程 CI 尚未运行，须在独立交付评审和提交推送后执行。
+- GeneData CI run `47005053343`：成功；Django 与前端 job 均成功。
 
 ## 9. 当前审批状态
 
-**状态：C4 已正式批准并完成本地限定实施与验证；等待独立交付评审、独立提交推送和远程 CI。**
+**状态：C4 已完成开发、独立评审、提交、推送和远程 CI；开发和生产数据库均未执行 migration，生产尚未部署。**
 
-开发和生产数据库均未执行 migration。后续独立交付和 CI 也不得改变该边界。
+后续 Gate D 只能在另行批准的独立空 MySQL 8.0 实例验证完整 migration 链，不得复用开发库、旧业务库或生产数据库。
