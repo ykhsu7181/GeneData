@@ -27,7 +27,7 @@ supersedes: null
 | ADR-005 Gate D 新仓导入与内部查询 | `docs/architecture/GeneData_ADR005_GateD新仓导入与内部查询实施方案.md` | active；D0-D3 已完成开发、独立评审、提交、推送和远程 CI；生产尚未部署 |
 | ADR-005 Gate D 阶段二收口评审 | `docs/audits/GeneData_ADR005_GateD阶段二收口评审_20261130.md` | reference；阶段二开发与 CI 收口证据；不代表生产部署或真实数据验收完成 |
 | ADR-005 第二阶段 P0 调用面处置矩阵 | `docs/audits/GeneData_ADR005_阶段二P0调用面处置矩阵_20261127.md` | active；基于 commit `1de5530`，规定阶段二各能力入口的唯一去向 |
-| ADR-005 第三阶段旧结构退出与空库验收 | `docs/architecture/GeneData_ADR005_阶段三旧结构退出与空库验收实施方案.md` | active；Gate A、C1-C4 已完成开发、独立交付和远程 CI；C1-C4 migration 均未在开发或生产数据库执行；Gate D 工作流实现及普通 CI 已完成，首次 G5 已批准但尚未运行 |
+| ADR-005 第三阶段旧结构退出与空库验收 | `docs/architecture/GeneData_ADR005_阶段三旧结构退出与空库验收实施方案.md` | active；Gate A、C1-C4 及 Gate D/G5 的开发与 CI 验收已完成；首次 G5 和独立证据评审通过；开发和生产数据库未执行 migration，生产尚未部署 |
 | ADR-005 第三阶段 P0 调用面处置矩阵 | `docs/audits/GeneData_ADR005_阶段三P0调用面处置矩阵_20261130.md` | reference；基于 commit `9a2f24d` 的 Gate A 实施前基线；当前调用面以 Gate A 收口评审为准 |
 | ADR-005 第三阶段实施方案评审 | `docs/audits/GeneData_ADR005_阶段三实施方案评审_20261130.md` | reference；修订后通过文档评审，不代表任何 schema 删除或生产操作完成 |
 | ADR-005 第三阶段 Gate A1 后端旧路由清理评审 | `docs/audits/GeneData_ADR005_阶段三GateA1后端旧路由清理评审_20261130.md` | reference；A1 本地实现与回归证据；A2 后续已完成，A3、提交推送、远程 CI、生产部署和 schema 删除均未完成 |
@@ -47,10 +47,11 @@ supersedes: null
 | ADR-005 第三阶段 Gate C4 旧 Token 退出审批及实施记录 | `docs/architecture/GeneData_ADR005_阶段三GateC4旧Token退出实施前审计与审批申请.md` | active；commit `5a2e482` 已提交推送，GeneData CI run `47005053343` 成功；开发和生产数据库未执行 migration，生产尚未部署 |
 | ADR-005 第三阶段 Gate C4 旧 Token 退出独立交付评审 | `docs/audits/GeneData_ADR005_阶段三GateC4旧Token退出独立交付评审_20261203.md` | reference；独立评审通过，允许精确暂存并交付；不授权开发或生产 migration、生产部署或真实数据操作 |
 | ADR-005 第三阶段 Gate C4 交付状态记录 | `docs/audits/GeneData_ADR005_阶段三GateC4交付状态记录_20261203.md` | reference；C4 提交、推送和远程 CI 已完成；开发和生产数据库未执行 migration，生产尚未部署 |
-| ADR-005 第三阶段 Gate D / G5 空库验证实施方案 | `docs/architecture/GeneData_ADR005_阶段三GateD_G5空库验证实施方案.md` | active；Gate D 工作流实现已提交推送，普通 CI run `47010170795` 成功且 G5 skipped；首次 G5 已批准但尚未运行，开发和生产数据库未执行 migration |
+| ADR-005 第三阶段 Gate D / G5 空库验证实施方案 | `docs/architecture/GeneData_ADR005_阶段三GateD_G5空库验证实施方案.md` | active；首次 G5 run `47011177034` 基于固定 commit 成功，独立证据评审通过；开发和生产数据库未执行 migration，生产尚未部署 |
 | ADR-005 第三阶段 Gate D / G5 空库验证实施方案评审 | `docs/audits/GeneData_ADR005_阶段三GateD_G5空库验证实施方案评审_20261203.md` | reference；修订后通过；建议分开批准工作流实现和首次 G5 运行，不授权开发或生产数据库操作 |
 | ADR-005 第三阶段 Gate D / G5 工作流实现独立交付评审 | `docs/audits/GeneData_ADR005_阶段三GateD_G5工作流实现独立交付评审_20261203.md` | reference；独立评审通过，无阻断项；允许精确暂存并独立提交推送，推送后仅运行普通 CI，不授权首次 G5 |
 | ADR-005 第三阶段 Gate D 工作流交付状态记录 | `docs/audits/GeneData_ADR005_阶段三GateD工作流交付状态记录_20261203.md` | reference；实现已提交推送，普通 CI 成功且 G5 skipped；首次 G5 已批准，等待以状态提交固定 SHA 触发；不授权开发或生产数据库操作 |
+| ADR-005 第三阶段首次 G5 运行独立评审与状态记录 | `docs/audits/GeneData_ADR005_阶段三首次G5运行独立评审与状态记录_20261203.md` | reference；run `47011177034` 与固定 commit 匹配，D0-D2、证据校验和独立评审通过；开发和生产数据库未执行 migration，生产尚未部署 |
 | Dataset 到 DataAsset 代码审计 | `docs/audits/GeneData_Dataset到DataAsset实施前审计_20261118.md` | reference |
 | ADR-004 G4 代码适用性与调用面审计 | `docs/audits/GeneData_ADR004_G4代码适用性与调用面审计_20261126.md` | reference；本地审计交付物完成，G2 隔离恢复和 G3 仍未验收，不授权删除或实施 |
 | API 使用与接口边界 | `docs/api_pages.md` | active |

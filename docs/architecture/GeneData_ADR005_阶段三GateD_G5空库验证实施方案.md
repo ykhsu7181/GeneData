@@ -198,4 +198,6 @@ Gate D 工作流实现已在 commit `51a7507dc26f94e73bb7ba753413e0bbc8d12de9` �
 
 2026-12-03，首次 G5 运行已获得人工批准。首次运行必须以本次状态记录提交后的固定 HEAD 为 `expected_commit`，只允许使用 GitHub Actions 的一次性 MySQL service；不得连接或迁移开发、生产数据库。
 
-**状态：Gate D 工作流实现已提交、推送、普通 CI 完成；G5 尚未运行，首次 G5 已批准，等待以状态提交的完整 SHA 触发。开发和生产数据库均未执行 migration。**
+首次 G5 已基于固定 commit `8dfda255028a29935f7b495dba6ae58ad25d4211` 在 GeneData CI run `47011177034` 执行成功。独立证据评审确认：外层 artifact 摘要与 GitHub 元数据一致，21 项内部校验值全部通过，D0-D2 通过，空库完整前滚至 `0036`，最终 schema 与退出断言通过，C4 非空守卫按预期在删除前停止。完整 `files` 测试 250 项通过。
+
+**状态：Gate D 工作流实现、普通 CI、首次 G5 和独立证据评审均已完成。开发和生产数据库仍未执行 migration，生产尚未部署，也未进行真实数据验收。后续仅可另行申请 Gate E/G6。**
