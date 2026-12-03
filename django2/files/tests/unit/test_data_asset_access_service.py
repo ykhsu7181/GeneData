@@ -6,7 +6,6 @@ from files.models import (
     AssetContextLink,
     AssetFileMembership,
     ContextEntity,
-    DataAccessToken,
     DataAsset,
     DataAssetRelation,
     DataFile,
@@ -342,18 +341,13 @@ class DataAssetAccessServiceTests(TestCase):
             "file_not_asset_member",
         )
 
-    def test_old_data_access_token_is_not_a_new_warehouse_principal(self):
-        token, _raw = DataAccessToken.issue(
-            name="legacy-token",
-            scopes=[DataAccessToken.SCOPE_FILE_READ],
-            access_tier=DataAccessToken.ACCESS_TIER_INTERNAL,
-        )
+    def test_non_user_principal_is_rejected(self):
         internal = self.create_asset(
             "ASSET_TOKEN_REJECTED", visibility=DataAsset.VISIBILITY_INTERNAL
         )
 
         self.assertEqual(
-            resolve_data_asset_access(internal, user=token).reason,
+            resolve_data_asset_access(internal, user=object()).reason,
             "authentication_required",
         )
 

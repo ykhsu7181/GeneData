@@ -44,6 +44,8 @@ supersedes: null
 | ADR-005 第三阶段 Gate C3 材料上下文与外部标识设计评审 | `docs/audits/GeneData_ADR005_阶段三GateC3材料上下文与外部标识设计评审_20261201.md` | reference；修订后技术评审通过，并记录实施前发现的 Namespace Profile 约束缺口及批准处置；C3 删除尚未批准 |
 | ADR-005 第三阶段 Gate C3 Registry 前置能力实施评审 | `docs/audits/GeneData_ADR005_阶段三GateC3Registry前置能力实施评审_20261201.md` | reference；commit `0c86c81` 已提交推送，GeneData CI run `46552573447` 成功；C3-T0 独立交付评审已通过、待提交推送和 CI，不授权旧模型删除或生产操作 |
 | ADR-005 第三阶段 Gate C3-T0 测试去耦交付评审 | `docs/audits/GeneData_ADR005_阶段三GateC3T0测试去耦交付评审_20261201.md` | reference；独立交付评审通过；允许仅提交 C3-T0 相关文件并运行 CI，不授权旧模型删除、migration 应用或生产操作 |
+| ADR-005 第三阶段 Gate C4 旧 Token 退出审批及实施记录 | `docs/architecture/GeneData_ADR005_阶段三GateC4旧Token退出实施前审计与审批申请.md` | active；2026-12-02 已批准并完成本地限定实施与回归；待独立提交推送和远程 CI；开发/生产数据库未执行 migration |
+| ADR-005 第三阶段 Gate C4 旧 Token 退出独立交付评审 | `docs/audits/GeneData_ADR005_阶段三GateC4旧Token退出独立交付评审_20261203.md` | reference；独立评审通过，允许精确暂存并交付；不授权开发或生产 migration、生产部署或真实数据操作 |
 | Dataset 到 DataAsset 代码审计 | `docs/audits/GeneData_Dataset到DataAsset实施前审计_20261118.md` | reference |
 | ADR-004 G4 代码适用性与调用面审计 | `docs/audits/GeneData_ADR004_G4代码适用性与调用面审计_20261126.md` | reference；本地审计交付物完成，G2 隔离恢复和 G3 仍未验收，不授权删除或实施 |
 | API 使用与接口边界 | `docs/api_pages.md` | active |
