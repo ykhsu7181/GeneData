@@ -13,8 +13,13 @@ on:
         required: true
         default: false
         type: boolean
+      run_g6:
+        description: Run ADR-005 Gate E/G6 isolated end-to-end validation
+        required: true
+        default: false
+        type: boolean
       expected_commit:
-        description: Exact commit SHA required when run_g5 is enabled
+        description: Exact commit SHA required when run_g5 or run_g6 is enabled
         required: false
         default: ""
         type: string
@@ -23,10 +28,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: genedata-ci-${{ github.event_name == 'workflow_dispatch' && inputs.run_g5 && 'g5' || 'standard' }}-${{ github.ref }}
+  group: genedata-ci-${{ fromJSON('{"-":"standard","false-false":"standard","False-False":"standard","true-false":"g5","True-False":"g5","false-true":"g6","False-True":"g6","true-true":"invalid","True-True":"invalid"}')[format('{0}-{1}', inputs.run_g5, inputs.run_g6)] }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  mode-preflight:
+    name: Validate manual CI mode
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject simultaneous G5 and G6
+        env:
+          RUN_G5: ${{ inputs.run_g5 }}
+          RUN_G6: ${{ inputs.run_g6 }}
+        run: test ! "$RUN_G5" = "true" -o ! "$RUN_G6" = "true"
+
   django:
     name: Django checks and tests
     runs-on: ubuntu-latest
@@ -111,7 +127,7 @@ jobs:
 
   g5-empty-database:
     name: ADR-005 Gate D/G5 empty database validation
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_g5 }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_g5 && !inputs.run_g6 }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -292,5 +308,293 @@ jobs:
         with:
           name: adr005-g5-${{ github.sha }}
           path: /tmp/genedata-g5-evidence
+          retention-days: 7
+          if-no-files-found: error
+
+  g6-end-to-end:
+    name: ADR-005 Gate E/G6 end-to-end validation
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_g6 && !inputs.run_g5 }}
+    needs: mode-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      mysql:
+        image: mysql:8.0.45
+        env:
+          MYSQL_DATABASE: gene_manage_g6_flow
+          MYSQL_ROOT_PASSWORD: g6-ci-root-password
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pg6-ci-root-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: django2
+    env:
+      DJANGO_SECRET_KEY: g6-ci-only-secret-key-with-more-than-fifty-unique-characters-123456789
+      GENEDATA_DB_NAME: gene_manage_g6_flow
+      GENEDATA_DB_USER: root
+      GENEDATA_DB_PASSWORD: g6-ci-root-password
+      GENEDATA_DB_HOST: 127.0.0.1
+      GENEDATA_DB_PORT: 3306
+      GENEDATA_LOG_PATH: /tmp/genedata-g6.log
+      GENEDATA_G6_TEMP_ROOT: /tmp/genedata-g6-root
+      GENEDATA_G6_EVIDENCE_DIR: /tmp/genedata-g6-evidence
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify fixed source, mode, and isolated database
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          RUN_G5: ${{ inputs.run_g5 }}
+          RUN_G6: ${{ inputs.run_g6 }}
+        run: |
+          set -euo pipefail
+          actual_commit=$(git rev-parse HEAD)
+          test "$RUN_G5" = "false"
+          test "$RUN_G6" = "true"
+          test -n "$EXPECTED_COMMIT"
+          test "$actual_commit" = "$EXPECTED_COMMIT"
+          test "$GENEDATA_DB_HOST" = "127.0.0.1"
+          test "$GENEDATA_DB_NAME" = "gene_manage_g6_flow"
+          case "$GENEDATA_DB_NAME" in
+            gene_manage|gene_manage_ci|gene_manage_g5_empty|gene_manage_g5_guard)
+              echo "Refusing non-G6 database: $GENEDATA_DB_NAME" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: django2/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+
+      - name: Record environment and run preflight
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GENEDATA_G6_TEMP_ROOT" "$GENEDATA_G6_EVIDENCE_DIR"
+          {
+            printf 'actual_commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'expected_commit=%s\n' "$EXPECTED_COMMIT"
+            printf 'python_version=%s\n' "$(python --version 2>&1)"
+            printf 'django_version=%s\n' "$(python -m django --version)"
+            printf 'mysql_client_version=%s\n' "$(mysql --version)"
+            printf 'mysql_server_version=%s\n' "$(mysql --batch --skip-column-names \
+              -h "$GENEDATA_DB_HOST" -P "$GENEDATA_DB_PORT" \
+              -u "$GENEDATA_DB_USER" -p"$GENEDATA_DB_PASSWORD" \
+              -e 'SELECT VERSION()')"
+            printf 'database_name=%s\n' "$GENEDATA_DB_NAME"
+            printf 'run_mode=g6\n'
+          } > "$GENEDATA_G6_EVIDENCE_DIR/environment.txt.tmp"
+          mv "$GENEDATA_G6_EVIDENCE_DIR/environment.txt.tmp" \
+            "$GENEDATA_G6_EVIDENCE_DIR/environment.txt"
+          python manage.py check
+          python manage.py makemigrations --check --dry-run files
+          touch "$GENEDATA_G6_EVIDENCE_DIR/preflight.passed"
+
+      - name: Run targeted G6 flow and capture evidence
+        run: |
+          set -euo pipefail
+          set +e
+          TMPDIR="$GENEDATA_G6_TEMP_ROOT" python manage.py test \
+            files.tests.regression.test_phase3_gate_e_g6_flow --noinput \
+            > "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.raw" 2>&1
+          rc=$?
+          set -e
+          {
+            printf 'command=python manage.py test files.tests.regression.test_phase3_gate_e_g6_flow --noinput\n'
+            sed -E \
+              -e "s#${GENEDATA_G6_TEMP_ROOT//\\/\\\\}#<G6_TEMP_ROOT>#g" \
+              -e 's#/tmp/tmp[A-Za-z0-9._/-]*#<TEST_TEMP>#g' \
+              "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.raw"
+            printf 'return_code=%s\n' "$rc"
+            printf 'result=%s\n' "$(test "$rc" = 0 && printf passed || printf failed)"
+          } > "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.txt.tmp"
+          rm "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.raw"
+          mv "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.txt.tmp" \
+            "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.txt"
+          cat "$GENEDATA_G6_EVIDENCE_DIR/g6_tests.txt"
+          test "$rc" = 0
+          touch "$GENEDATA_G6_EVIDENCE_DIR/g6_target.passed"
+
+      - name: Run full files suite without evidence recorder
+        run: |
+          set -euo pipefail
+          set +e
+          env -u GENEDATA_G6_EVIDENCE_DIR -u GENEDATA_G6_TEMP_ROOT \
+            python manage.py test files --noinput \
+            > "$GENEDATA_G6_EVIDENCE_DIR/files_tests.raw" 2>&1
+          rc=$?
+          set -e
+          {
+            printf 'command=python manage.py test files --noinput\n'
+            sed -E 's#/tmp/tmp[A-Za-z0-9._/-]*#<TEST_TEMP>#g' \
+              "$GENEDATA_G6_EVIDENCE_DIR/files_tests.raw"
+            printf 'return_code=%s\n' "$rc"
+            printf 'result=%s\n' "$(test "$rc" = 0 && printf passed || printf failed)"
+          } > "$GENEDATA_G6_EVIDENCE_DIR/files_tests.txt.tmp"
+          rm "$GENEDATA_G6_EVIDENCE_DIR/files_tests.raw"
+          mv "$GENEDATA_G6_EVIDENCE_DIR/files_tests.txt.tmp" \
+            "$GENEDATA_G6_EVIDENCE_DIR/files_tests.txt"
+          cat "$GENEDATA_G6_EVIDENCE_DIR/files_tests.txt"
+          test "$rc" = 0
+          touch "$GENEDATA_G6_EVIDENCE_DIR/files_suite.passed"
+
+      - name: Finalize and scan G6 evidence
+        id: finalize_g6_evidence
+        if: ${{ always() }}
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GENEDATA_G6_EVIDENCE_DIR"
+          status_of() {
+            if test -f "$GENEDATA_G6_EVIDENCE_DIR/$1.passed"; then
+              printf 'passed'
+            else
+              printf 'not completed'
+            fi
+          }
+          cat > "$GENEDATA_G6_EVIDENCE_DIR/run_summary.md.tmp" <<EOF
+          # ADR-005 Gate E / G6 run summary
+
+          - Commit: $EXPECTED_COMMIT
+          - Preflight: $(status_of preflight)
+          - Targeted G6 flow: $(status_of g6_target)
+          - Full files test suite: $(status_of files_suite)
+          - Development database migration: not executed
+          - Production database migration: not executed
+          - Production deployment and real-data validation: not executed
+          EOF
+          mv "$GENEDATA_G6_EVIDENCE_DIR/run_summary.md.tmp" \
+            "$GENEDATA_G6_EVIDENCE_DIR/run_summary.md"
+
+          required='environment.txt registry_snapshot.txt g6_tests.txt files_tests.txt object_counts.tsv lifecycle_events.tsv permission_matrix.tsv import_idempotency.tsv runtime_tables.tsv legacy_table_assertions.txt run_summary.md'
+          complete=true
+          for name in $required; do
+            if ! test -s "$GENEDATA_G6_EVIDENCE_DIR/$name"; then
+              echo "Missing G6 evidence: $name" >&2
+              complete=false
+            fi
+          done
+          require_field() {
+            if ! grep -E -q "^$1=.+$" "$GENEDATA_G6_EVIDENCE_DIR/environment.txt"; then
+              echo "Missing G6 environment field: $1" >&2
+              complete=false
+            fi
+          }
+          for field in actual_commit expected_commit python_version django_version mysql_client_version mysql_server_version database_name run_mode; do
+            require_field "$field"
+          done
+          check_header() {
+            if ! test "$(head -n 1 "$GENEDATA_G6_EVIDENCE_DIR/$1")" = "$2"; then
+              echo "Invalid G6 evidence header: $1" >&2
+              complete=false
+            fi
+          }
+          check_header registry_snapshot.txt $'file\tsha256\tregistry_version\tcurrent_key\tcurrent_version\tentry_digest'
+          check_header object_counts.tsv $'object_type\texpected_count\tactual_count\tresult'
+          check_header lifecycle_events.tsv $'sequence\ttarget_code\toperation\tbefore_status\tafter_status\taudit_event_type\tresult'
+          check_header permission_matrix.tsv $'scenario\tactor_role\ttarget_code\toperation\texpected\tactual\treason_code'
+          check_header import_idempotency.tsv $'phase\tobject_type\tbefore_count\tafter_count\tcreated\treused\tresult'
+          check_header runtime_tables.tsv $'call_surface\ttable_name'
+          for name in registry_snapshot.txt object_counts.tsv permission_matrix.tsv import_idempotency.tsv runtime_tables.tsv; do
+            if awk -F '\t' 'NR > 1 { for (i=1; i<=NF; i++) if ($i == "") exit 1 }' \
+              "$GENEDATA_G6_EVIDENCE_DIR/$name"; then :; else
+              echo "Empty required G6 evidence value: $name" >&2
+              complete=false
+            fi
+          done
+          for spec in 'object_counts.tsv:1' 'lifecycle_events.tsv:1' 'permission_matrix.tsv:1' 'import_idempotency.tsv:1,2' 'runtime_tables.tsv:1,2'; do
+            name=${spec%%:*}
+            fields=${spec#*:}
+            if tail -n +2 "$GENEDATA_G6_EVIDENCE_DIR/$name" | cut -f"$fields" | sort | uniq -d | grep -q .; then
+              echo "Duplicate G6 evidence key: $name" >&2
+              complete=false
+            fi
+          done
+          if find "$GENEDATA_G6_EVIDENCE_DIR" -name '*.tmp' -print -quit | grep -q .; then
+            echo 'Temporary evidence file remains.' >&2
+            complete=false
+          fi
+          if grep -R -E -n \
+            'g6-ci-root-password|gh[pousr]_[A-Za-z0-9_]+|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|Authorization:[[:space:]]*Bearer[[:space:]]+[A-Za-z0-9._~-]+|(mysql(\+pymysql)?|postgres(ql)?)://[^[:space:]]+@|(DJANGO_SECRET_KEY|GENEDATA_DB_PASSWORD|MYSQL_PWD)[[:space:]]*=[[:space:]]*[^[:space:]]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
+            "$GENEDATA_G6_EVIDENCE_DIR"; then
+            echo 'Sensitive value found in G6 evidence.' >&2
+            complete=false
+          fi
+          if grep -R -F -n \
+            -e '/home/labuser/rdcheng/gd' \
+            -e '/var/backups/genedata-legacy' \
+            -e 'D:\gene_manage_system\gene_manage_system' \
+            "$GENEDATA_G6_EVIDENCE_DIR"; then
+            echo 'Protected path found in G6 evidence.' >&2
+            complete=false
+          fi
+          accessions=$(grep -R -E -o \
+            'PRJ[A-Z]{2}[0-9]+|SAM[A-Z]+[0-9]+|SR[PRSX][0-9]+|GC[AF]_[0-9]+\.[0-9]+' \
+            "$GENEDATA_G6_EVIDENCE_DIR" | sed 's/^[^:]*://' | sort -u || true)
+          unexpected=$(printf '%s\n' "$accessions" | grep -v -x -E \
+            'PRJNA9000001|SAMN90000001|SRP9000001|SRS9000001|SRX9000001|SRR9000001|GCA_900000001\.1|^$' || true)
+          if test -n "$unexpected"; then
+            echo "Unexpected accession-like value in G6 evidence: $unexpected" >&2
+            complete=false
+          fi
+          usernames=$(grep -E -o 'g6_[a-z_]+' \
+            "$GENEDATA_G6_EVIDENCE_DIR/lifecycle_events.tsv" | sort -u || true)
+          unexpected_users=$(printf '%s\n' "$usernames" | grep -v -x -E \
+            'g6_ref_owner|g6_research_owner|g6_second_owner|g6_manager|g6_contributor|g6_viewer|g6_outsider|g6_inactive|^$' || true)
+          if test -n "$unexpected_users"; then
+            echo "Unexpected user-like value in G6 evidence: $unexpected_users" >&2
+            complete=false
+          fi
+          if grep -F -x -f <(printf '%s\n' accession accession_external_mapping annotation assembly data_access_token data_asset_accession data_asset_annotation data_asset_assembly data_asset_sample dataset dataset_accession file_relation files_genomefile sample) \
+            <(tail -n +2 "$GENEDATA_G6_EVIDENCE_DIR/runtime_tables.tsv" | cut -f2); then
+            echo 'Retired runtime table found in G6 evidence.' >&2
+            complete=false
+          fi
+
+          (cd "$GENEDATA_G6_EVIDENCE_DIR" && \
+            find . -type f ! -name SHA256SUMS ! -name '*.passed' -print0 \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd "$GENEDATA_G6_EVIDENCE_DIR" && sha256sum -c SHA256SUMS)
+          if test "$complete" = "true" \
+            && test -f "$GENEDATA_G6_EVIDENCE_DIR/preflight.passed" \
+            && test -f "$GENEDATA_G6_EVIDENCE_DIR/g6_target.passed" \
+            && test -f "$GENEDATA_G6_EVIDENCE_DIR/files_suite.passed"; then
+            cat >> "$GENEDATA_G6_EVIDENCE_DIR/run_summary.md" <<'EOF'
+          - Evidence field and key checks: passed
+          - Sensitive and protected-path scan: passed
+          - SHA-256 verification: passed
+          - Overall result: passed
+          EOF
+            (cd "$GENEDATA_G6_EVIDENCE_DIR" && \
+              find . -type f ! -name SHA256SUMS ! -name '*.passed' -print0 \
+              | sort -z | xargs -0 sha256sum > SHA256SUMS)
+            (cd "$GENEDATA_G6_EVIDENCE_DIR" && sha256sum -c SHA256SUMS)
+            echo 'safe=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'safe=false' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Upload G6 evidence
+        if: ${{ always() && steps.finalize_g6_evidence.outputs.safe == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: adr005-g6-${{ github.sha }}
+          path: /tmp/genedata-g6-evidence
           retention-days: 7
           if-no-files-found: error
