@@ -57,6 +57,7 @@ supersedes: null
 | ADR-005 第三阶段 Gate E / G6 E0 验收契约 | `docs/architecture/GeneData_ADR005_阶段三GateE_E0验收契约.md` | active；E0 已单独批准并通过独立评审；E1 已按契约单独批准并完成本地实现及独立交付评审；首次 G6 尚未批准 |
 | ADR-005 第三阶段 Gate E / G6 E0 验收契约独立评审 | `docs/audits/GeneData_ADR005_阶段三GateE_E0验收契约独立评审_20261203.md` | reference；E0 评审通过；允许单独申请 E1，不授权测试/CI 实现、G6、migration 或生产操作 |
 | ADR-005 第三阶段 Gate E / G6 E1 独立交付评审 | `docs/audits/GeneData_ADR005_阶段三GateE_E1独立交付评审_20261204.md` | reference；E1 本地实现与独立评审通过；等待精确提交、推送和普通 CI；不授权首次 G6、migration 或生产部署 |
+| ADR-005 第三阶段 Gate E E1 交付状态与首次 G6 运行批准 | `docs/audits/GeneData_ADR005_阶段三GateE_E1交付状态与首次G6运行批准_20261204.md` | reference；E1 commits `af073a3`、`0f6bda0` 已推送，普通 CI #62 成功且 G5/G6 skipped；首次 G6 已批准，等待本状态记录提交后固定 SHA 运行；不授权 migration 或生产部署 |
 | Dataset 到 DataAsset 代码审计 | `docs/audits/GeneData_Dataset到DataAsset实施前审计_20261118.md` | reference |
 | ADR-004 G4 代码适用性与调用面审计 | `docs/audits/GeneData_ADR004_G4代码适用性与调用面审计_20261126.md` | reference；本地审计交付物完成，G2 隔离恢复和 G3 仍未验收，不授权删除或实施 |
 | API 使用与接口边界 | `docs/api_pages.md` | active |
