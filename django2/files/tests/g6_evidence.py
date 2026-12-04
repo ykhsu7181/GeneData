@@ -186,6 +186,7 @@ class G6EvidenceRecorder:
             candidates = {str(self.temp_root), self.temp_root.as_posix()}
             for candidate in sorted(candidates, key=len, reverse=True):
                 normalized = normalized.replace(candidate, "<G6_TEMP_ROOT>")
+            normalized = normalized.replace("<G6_TEMP_ROOT>\\", "<G6_TEMP_ROOT>/")
         return normalized
 
 

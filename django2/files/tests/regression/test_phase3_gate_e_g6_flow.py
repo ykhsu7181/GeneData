@@ -129,7 +129,7 @@ class G6SqlExtractorTests(SimpleTestCase):
             recorder.write_text("path.txt", f"{root / 'g6_table.tsv'}\n")
             self.assertEqual(
                 (evidence / "path.txt").read_text(encoding="utf-8"),
-                "<G6_TEMP_ROOT>\\g6_table.tsv\n",
+                "<G6_TEMP_ROOT>/g6_table.tsv\n",
             )
             with self.assertRaisesRegex(ValueError, "row width"):
                 recorder.write_tsv("invalid.tsv", ("a", "b"), [("one",)])
