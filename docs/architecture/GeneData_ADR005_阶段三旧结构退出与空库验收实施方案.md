@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第三阶段：旧结构退出与空库验收实施方案
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 supersedes: null
 ---
 
@@ -117,7 +117,7 @@ Gate A2 前端旧入口清理已完成本地开发与评审：Vue 路由、导�
 
 Gate A3 已完成本地开发与评审：未注册的旧 view、serializer、API v1、旧 Dataset/专业实体/Token service 和 39 个旧 management command 已退出；`validate_manual_files` 已收缩为不查询数据库的纯文件只读审计，`file_write_service` 已移除 FileRelation 写入。`files` 应用命令帮助面仅保留 7 个新仓或通用文件命令。
 
-Gate A 的活动 URL、前端路由、命令帮助面和保留 service 已满足本方案的完成标准，详见 Gate A3 及 Gate A 收口评审。Gate A1-A3 已在 commit `905c6d3` 独立提交并推送，GeneData CI #52 的 Django 与前端 job 均成功，因此 Gate A 交付已经收口。该结论不表示生产已部署，也不授权创建或执行任何删除 migration；下一步只能进入 Gate B 编写并审批逐项删除卡片。
+Gate A 的活动 URL、前端路由、命令帮助面和保留 service 已满足本方案的完成标准，详见 Gate A3 及 Gate A 收口评审。Gate A1-A3 已在 commit `905c6d3` 独立提交并推送，GeneData CI #52 的 Django 与前端 job 均成功，因此 Gate A 交付已经收口。该结论不表示生产已部署；Gate B 和 Gate C 后续已按独立审批边界完成，当前状态见下文。
 
 ### Gate B：G5 删除附录与逐项审批
 
@@ -146,7 +146,7 @@ Gate B 只能批准删除批次，不能把所有候选合并成一个破坏性 
 
 #### Gate B 当前状态（2026-11-30）
 
-G5 删除附录和独立评审已经基于 commit `1a1798b` 编写完成，四个候选批次的外键依赖、替代事实来源、测试处置和恢复边界已经明确。C1 已在 commit `2e7cdda` 独立提交并推送，GeneData CI #53 成功。用户于 2026-11-30 正式批准 C2；C2 本地实现、测试及独立交付评审已经完成，尚待提交、推送和远程 CI。C3-C4 仍未批准。
+G5 删除附录和独立评审已经基于 commit `1a1798b` 编写完成，四个候选批次的外键依赖、替代事实来源、测试处置和恢复边界已经明确。C1-C4 后续均已完成开发、独立交付评审、提交、推送和远程 CI；各批次的详细 commit 与 CI 证据见下方 Gate C 状态及独立交付记录。开发及生产数据库均未应用 `0033` 至 `0036`，生产尚未部署。
 
 ### Gate C：正向 schema 退出
 
@@ -165,13 +165,21 @@ C1 已获正式批准并完成开发交付：新增正向 migration `0033_phase3
 
 #### Gate C2 当前状态（2026-11-30）
 
-C2 已获正式批准并完成本地实现：新增正向 migration `0034_phase3_c2_remove_legacy_relations_and_dataset`，在删除前检查七张候选表均为空，然后按依赖顺序退出 `DatasetAccession`、`FileRelation`、四张固定 DataAsset 专业关系表和 `Dataset`。独立交付评审修复了 migration 数据库别名和无关格式变化后通过；修复后 Django check、migration 漂移检查、29 项定向测试以及 236 项 `files` 全量测试通过，1 项既有测试跳过。提交、推送和远程 CI 尚未进行；开发和生产数据库均未执行该 migration。
+C2 已获正式批准并完成开发与 CI 收口：新增正向 migration `0034_phase3_c2_remove_legacy_relations_and_dataset`，在删除前检查七张候选表均为空，然后按依赖顺序退出 `DatasetAccession`、`FileRelation`、四张固定 DataAsset 专业关系表和 `Dataset`。独立交付评审修复了 migration 数据库别名和无关格式变化后通过；修复后 Django check、migration 漂移检查、29 项定向测试以及 236 项 `files` 全量测试通过，1 项既有测试跳过。commit `4af4bec5fb165c024199d57246e310f5860ccf2c` 已独立提交并推送，GeneData CI run `46375027052` 的 Django 与前端 job 均成功。开发和生产数据库均未执行该 migration，生产尚未部署。
+
+#### Gate C3 当前状态（2026-12-02）
+
+C3 已获正式批准并完成开发、独立交付评审、提交、推送和远程 CI。当前 model 已移除 `AccessionExternalMapping`、`Sample`、`Annotation`、`Assembly` 和 `Accession`，新增正向 migration `0035_phase3_c3_remove_legacy_domain_entities`，在任何 `DeleteModel` 前检查五张候选表均为空，并按外键依赖顺序删除。`Species` 及 DataAsset、ContextEntity、ExternalIdentifier 等替代结构继续保留。commit `a56d04a611d6491f400f1c9ef0f093be27b0ae43` 已独立提交并推送，GeneData CI run `46844477491` 的 Django 与前端 job 均成功。本地与远程分支分歧为 `0 0`。开发和生产数据库均未执行 `0035`，生产尚未部署，也未迁移或删除任何真实数据。
+
+#### Gate C4 当前状态（2026-12-02）
+
+C4 已获正式批准并完成限定实施、独立交付评审、提交、推送和远程 CI。当前 model 已移除 `DataAccessToken`，新增正向 migration `0036_phase3_c4_remove_legacy_data_access_token`，在 `DeleteModel` 前使用实际数据库别名检查 `data_access_token` 表为空；旧 Token 行为测试已退出，非用户 principal 拒绝、schema 退出和 migration 守卫回归已经补充。Django check 与 migration 漂移检查通过，25 项定向测试及 245 项 `files` 完整回归通过，1 项既有测试跳过；生产设置检查为 0 个错误并保留既有两项安全警告。commit `5a2e482fad0a2ecb75d6a351399a4d3c6d2c18a1` 已独立提交并推送，GeneData CI run `47005053343` 的 Django 与前端 job 均成功。开发和生产数据库均未执行 `0036` 或其他待执行 migration，生产尚未部署。
 
 Gate C 完成标准：当前 model 与目标 schema 一致，活动代码扫描只允许历史 migration、文档和明确归档证据出现旧名称。
 
 ### Gate D：G5 空库验证
 
-Gate D/G5 独立实施方案和技术评审已于 2026-12-03 编写完成；用户随后正式批准 Gate D0/G5 工作流实现。现有 `ci.yml` 已增加默认关闭、仅手动启用的 G5 job，并已增加最终 schema 回归测试；本地检查和完整 `files` 回归通过，独立交付评审无阻断项。当前允许精确暂存、独立提交推送并先运行普通 CI；首次 G5 仍需普通 CI 成功后单独批准，当前未执行空库、开发或生产 migration。
+Gate D/G5 已完成工作流实现、独立交付、普通 CI、首次固定版本运行和证据独立复核。首次 G5 run `47011177034` 基于 commit `8dfda255028a29935f7b495dba6ae58ad25d4211`，在一次性 MySQL 8.0.45 中从零执行完整 migration 链至 `0036`；最终 schema、旧表/旧字段退出、保留结构和 `0036` 非空守卫均通过。该结果只证明隔离空库的开发与 CI 验收，开发和生产数据库均未执行阶段三 migration，生产尚未部署。
 
 在独立的空 MySQL 8.0 实例执行：
 
@@ -197,6 +205,10 @@ Gate D/G5 独立实施方案和技术评审已于 2026-12-03 编写完成；用�
 7. 验证 `uses_reference` 同项目和受控跨项目规则；
 8. 验证导入、内部查询、JBrowse/索引和受控文件交付不访问旧表；
 9. 记录 SQL 表访问或等价证据，证明不存在旧关系 fallback。
+
+#### Gate E 当前状态（2026-12-04）
+
+Gate E/G6 已完成 E0 验收契约、E1 测试与 CI 工作流、独立交付、普通 CI、首次固定版本运行和证据独立复核。首次 G6 run `47244609340` 基于 commit `7bc6886c9b4866a851c5b6739e2fa3bf03bc68fa`，在一次性 MySQL 8.0.45 中以合成用户、Project、Context、DataAsset、DataFile 和外部标识完成最小后端闭环；专项测试 6 项和完整 `files` 测试 256 项通过，权限、生命周期、跨 Project 引用、导入幂等、事务回滚、文件校验、旧表零访问和证据脱敏均通过。该结果不包含正式 API/前端、真实数据导入、真实外部工具、生产容量或生产部署验收。
 
 ## 6. 验证基线
 
@@ -266,4 +278,6 @@ npm run build
 
 ## 10. 评审结论
 
-2026-11-30 文档评审已完成。评审发现的阶段三/阶段四空窗、JBrowse 混合模块、Token 边界、AnnotationFeature 保留、破坏性 migration 分批审批和生产禁入问题已写入硬性 Gate。当前结论为：**方案边界完整，已正式批准进入 Gate A；尚未授权任何 schema 删除、生产部署或真实数据操作。**
+2026-12-04 第三阶段总体收口评审完成。Gate A、Gate C1-C4、Gate D/G5 和 Gate E/G6 的开发与 CI 证据满足本方案第 8 节全部完成标准，结论为：**第三阶段开发与 CI 收口完成；开发和生产数据库尚未执行阶段三 migration，生产尚未部署。**
+
+该收口不表示 ADR-005 全部完成，也不授权开发或生产 migration、生产部署、旧数据迁移或真实数据导入。阶段四正式 API、前端和新 Token 方案仍须另行实施与验收。
