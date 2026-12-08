@@ -1,0 +1,498 @@
+from django.contrib.auth import authenticate, login, logout
+from django.db import IntegrityError
+from django.middleware.csrf import get_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import status
+from rest_framework.authentication import CSRFCheck, SessionAuthentication
+from rest_framework.exceptions import (
+    AuthenticationFailed,
+    NotAuthenticated,
+    ParseError,
+    PermissionDenied,
+    Throttled,
+)
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
+from rest_framework.views import APIView
+
+from files.catalog_api.serializers import (
+    AssetProfileFilterSerializer,
+    ContextProfileFilterSerializer,
+    CoreAuditEventOutputSerializer,
+    PaginationSerializer,
+    ProjectAuditFilterSerializer,
+    ProjectCreateSerializer,
+    ProjectMemberAddSerializer,
+    ProjectMemberDeleteSerializer,
+    ProjectMemberRoleSerializer,
+    ProjectMembershipOutputSerializer,
+    ProjectOutputSerializer,
+    SessionLoginSerializer,
+    project_context_profile,
+    project_namespace,
+    project_profile,
+    project_relation,
+    user_by_exact_username,
+)
+from files.models import ProjectMembership
+from files.services.data_asset_registry_service import load_data_asset_registry
+from files.services.project_query_service import (
+    ProjectQueryError,
+    ProjectQueryNotFound,
+    ProjectQueryPermissionDenied,
+    get_project_detail,
+    query_core_audit_events,
+    query_project_members,
+    query_user_projects,
+    user_has_any_project_role,
+)
+from files.services.project_service import (
+    LastProjectOwnerError,
+    ProjectMembershipConflict,
+    ProjectPermissionDenied,
+    ProjectServiceError,
+    add_project_member,
+    can_project_action,
+    change_project_member_role,
+    create_project,
+    remove_project_member,
+)
+
+
+class CatalogLoginRateThrottle(SimpleRateThrottle):
+    scope = "catalog_login"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": self.get_ident(request),
+        }
+
+
+class CatalogAPIView(APIView):
+    authentication_classes = (SessionAuthentication,)
+    permission_classes = (AllowAny,)
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if isinstance(exc, Throttled):
+            return catalog_error(
+                "rate_limited",
+                "Too many requests. Try again later.",
+                status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        if isinstance(exc, ParseError):
+            return catalog_error(
+                "validation_error",
+                "Request validation failed.",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        if isinstance(exc, (NotAuthenticated, AuthenticationFailed)):
+            return catalog_error(
+                "authentication_required",
+                "Authentication is required.",
+                status.HTTP_401_UNAUTHORIZED,
+            )
+        if isinstance(exc, PermissionDenied):
+            code = "csrf_failed" if "CSRF" in str(exc) else "permission_denied"
+            message = "CSRF verification failed." if code == "csrf_failed" else "Permission denied."
+            return catalog_error(code, message, status.HTTP_403_FORBIDDEN)
+        return response
+
+
+class CatalogAuthenticatedAPIView(CatalogAPIView):
+    permission_classes = (IsAuthenticated,)
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class SessionView(CatalogAPIView):
+    def get(self, request):
+        get_token(request._request)
+        return Response(_session_payload(request.user))
+
+
+class SessionLoginView(CatalogAPIView):
+    throttle_classes = (CatalogLoginRateThrottle,)
+
+    def post(self, request):
+        enforce_csrf(request)
+        serializer = SessionLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        user = authenticate(
+            request=request._request,
+            username=serializer.validated_data["username"],
+            password=serializer.validated_data["password"],
+        )
+        if user is None or not user.is_active:
+            return catalog_error(
+                "invalid_credentials",
+                "Invalid username or password.",
+                status.HTTP_401_UNAUTHORIZED,
+            )
+        login(request._request, user)
+        return Response(_session_payload(user))
+
+
+class SessionLogoutView(CatalogAuthenticatedAPIView):
+    def post(self, request):
+        require_authenticated(request)
+        logout(request._request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AssetProfileRegistryView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        query = AssetProfileFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        registry = load_data_asset_registry()
+        wanted = (query.validated_data["data_type_key"], query.validated_data["profile_key"])
+        items = []
+        for key in registry.profile_keys:
+            if any(wanted) and key != wanted:
+                continue
+            profile = registry.resolve_current_asset_profile(*key)
+            if not profile.deprecated:
+                items.append(project_profile(profile))
+        return Response({"items": items, "total": len(items)})
+
+
+class ContextProfileRegistryView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        query = ContextProfileFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        registry = load_data_asset_registry()
+        wanted = (query.validated_data["context_type_key"], query.validated_data["profile_key"])
+        items = []
+        for key in registry.context_profile_keys:
+            if any(wanted) and key != wanted:
+                continue
+            profile = registry.resolve_current_context_profile(*key)
+            if not profile.deprecated:
+                items.append(project_context_profile(profile))
+        return Response({"items": items, "total": len(items)})
+
+
+class NamespaceRegistryView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        registry = load_data_asset_registry()
+        items = [
+            project_namespace(registry.resolve_current_namespace(key))
+            for key in registry.namespace_keys
+            if not registry.resolve_current_namespace(key).deprecated
+        ]
+        return Response({"items": items, "total": len(items)})
+
+
+class RelationRegistryView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        registry = load_data_asset_registry()
+        items = [
+            project_relation(registry.resolve_current_relation(key))
+            for key in registry.relation_keys
+            if not registry.resolve_current_relation(key).deprecated
+        ]
+        return Response({"items": items, "total": len(items)})
+
+
+class ProjectListCreateView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        query = PaginationSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_user_projects(user=request.user, **query.validated_data)
+        except ProjectQueryError as exc:
+            return project_query_error(exc)
+        return paginated_response(page, ProjectOutputSerializer)
+
+    def post(self, request):
+        require_authenticated(request)
+        serializer = ProjectCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            project = create_project(
+                creator=request.user,
+                **serializer.validated_data,
+            )
+        except IntegrityError:
+            return catalog_error(
+                "state_conflict",
+                "Project could not be created.",
+                status.HTTP_409_CONFLICT,
+            )
+        except ProjectServiceError as exc:
+            return project_service_error(exc)
+        project.current_user_role = ProjectMembership.ROLE_OWNER
+        return Response(ProjectOutputSerializer(project).data, status=status.HTTP_201_CREATED)
+
+
+class ProjectDetailView(CatalogAuthenticatedAPIView):
+    def get(self, request, project_code):
+        require_authenticated(request)
+        project, error = resolve_project(project_code, request.user)
+        if error:
+            return error
+        return Response(ProjectOutputSerializer(project).data)
+
+
+class ProjectMemberListCreateView(CatalogAuthenticatedAPIView):
+    def get(self, request, project_code):
+        require_authenticated(request)
+        project, error = resolve_project(project_code, request.user)
+        if error:
+            return error
+        query = PaginationSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_project_members(
+                project=project, user=request.user, **query.validated_data
+            )
+        except ProjectQueryError as exc:
+            return project_query_error(exc)
+        return paginated_response(page, ProjectMembershipOutputSerializer)
+
+    def post(self, request, project_code):
+        require_authenticated(request)
+        project, error = resolve_project(project_code, request.user)
+        if error:
+            return error
+        if not can_project_action(project=project, user=request.user, action="manage_members"):
+            return permission_denied()
+        serializer = ProjectMemberAddSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        target = user_by_exact_username(serializer.validated_data["username"])
+        if target is None:
+            return validation_error({"username": ["User is unavailable."]})
+        try:
+            membership = add_project_member(
+                project=project,
+                actor=request.user,
+                user=target,
+                role=serializer.validated_data["role"],
+                reason=serializer.validated_data["reason"],
+            )
+        except ProjectServiceError as exc:
+            return project_service_error(exc)
+        membership = ProjectMembership.objects.select_related("user").get(pk=membership.pk)
+        return Response(
+            ProjectMembershipOutputSerializer(membership).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProjectMemberDetailView(CatalogAuthenticatedAPIView):
+    def patch(self, request, project_code, user_id):
+        require_authenticated(request)
+        project, membership, error = resolve_member_target(
+            project_code, user_id, request.user
+        )
+        if error:
+            return error
+        serializer = ProjectMemberRoleSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            membership = change_project_member_role(
+                project=project,
+                actor=request.user,
+                user=membership.user,
+                role=serializer.validated_data["role"],
+                reason=serializer.validated_data["reason"],
+            )
+        except ProjectMembership.DoesNotExist:
+            return membership_changed_conflict()
+        except ProjectServiceError as exc:
+            return project_service_error(exc)
+        membership = ProjectMembership.objects.select_related("user").get(pk=membership.pk)
+        return Response(ProjectMembershipOutputSerializer(membership).data)
+
+    def delete(self, request, project_code, user_id):
+        require_authenticated(request)
+        project, membership, error = resolve_member_target(
+            project_code, user_id, request.user
+        )
+        if error:
+            return error
+        serializer = ProjectMemberDeleteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            remove_project_member(
+                project=project,
+                actor=request.user,
+                user=membership.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except ProjectMembership.DoesNotExist:
+            return membership_changed_conflict()
+        except ProjectServiceError as exc:
+            return project_service_error(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProjectAuditEventListView(CatalogAuthenticatedAPIView):
+    def get(self, request, project_code):
+        require_authenticated(request)
+        project, error = resolve_project(project_code, request.user)
+        if error:
+            return error
+        query = ProjectAuditFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_core_audit_events(
+                project=project, user=request.user, **query.validated_data
+            )
+        except ProjectQueryError as exc:
+            return project_query_error(exc)
+        return paginated_response(page, CoreAuditEventOutputSerializer)
+
+
+def require_authenticated(request):
+    user = request.user
+    if not user or not user.is_authenticated or not user.is_active:
+        raise NotAuthenticated()
+
+
+def enforce_csrf(request):
+    check = CSRFCheck(lambda csrf_request: None)
+    check.process_request(request._request)
+    reason = check.process_view(request._request, None, (), {})
+    if reason:
+        raise PermissionDenied(f"CSRF Failed: {reason}")
+
+
+def resolve_project(project_code, user):
+    try:
+        return get_project_detail(project_code=project_code, user=user), None
+    except ProjectQueryError as exc:
+        return None, project_query_error(exc)
+
+
+def resolve_member_target(project_code, user_id, actor):
+    project, error = resolve_project(project_code, actor)
+    if error:
+        return None, None, error
+    if not can_project_action(project=project, user=actor, action="manage_members"):
+        return None, None, permission_denied()
+    membership = (
+        ProjectMembership.objects.select_related("user")
+        .filter(project=project, user_id=user_id)
+        .first()
+    )
+    if membership is None:
+        return None, None, not_found()
+    return project, membership, None
+
+
+def paginated_response(page, serializer_class):
+    return Response(
+        {
+            "items": serializer_class(page.items, many=True).data,
+            "total": page.total,
+            "limit": page.limit,
+            "offset": page.offset,
+        }
+    )
+
+
+def _session_payload(user):
+    authenticated = bool(user and user.is_authenticated and user.is_active)
+    if not authenticated:
+        return {
+            "authenticated": False,
+            "user": None,
+            "capabilities": {"catalog_read": True},
+        }
+    return {
+        "authenticated": True,
+        "user": {
+            "username": user.get_username(),
+            "display_name": user.get_full_name() or user.get_username(),
+        },
+        "capabilities": {
+            "catalog_read": True,
+            "project_create": True,
+            "review_queue": user_has_any_project_role(
+                user=user,
+                roles=(ProjectMembership.ROLE_OWNER, ProjectMembership.ROLE_MANAGER),
+            ),
+        },
+    }
+
+
+def project_query_error(exc):
+    if isinstance(exc, ProjectQueryNotFound):
+        return not_found()
+    if isinstance(exc, ProjectQueryPermissionDenied):
+        return catalog_error(
+            "authentication_required",
+            "Authentication is required.",
+            status.HTTP_401_UNAUTHORIZED,
+        )
+    return validation_error({"query": ["Invalid query parameters."]})
+
+
+def project_service_error(exc):
+    if isinstance(exc, LastProjectOwnerError):
+        return catalog_error(
+            "last_owner_required",
+            "A Project must retain at least one owner.",
+            status.HTTP_409_CONFLICT,
+        )
+    if isinstance(exc, ProjectMembershipConflict):
+        return catalog_error(
+            "state_conflict",
+            "The Project membership conflicts with current state.",
+            status.HTTP_409_CONFLICT,
+        )
+    if isinstance(exc, ProjectPermissionDenied):
+        return permission_denied()
+    return validation_error({"request": ["The requested Project change is invalid."]})
+
+
+def validation_error(fields):
+    return catalog_error(
+        "validation_error",
+        "Request validation failed.",
+        status.HTTP_400_BAD_REQUEST,
+        fields=fields,
+    )
+
+
+def permission_denied():
+    return catalog_error(
+        "permission_denied", "Permission denied.", status.HTTP_403_FORBIDDEN
+    )
+
+
+def membership_changed_conflict():
+    return catalog_error(
+        "state_conflict",
+        "The Project membership changed before the request completed.",
+        status.HTTP_409_CONFLICT,
+    )
+
+
+def not_found():
+    return catalog_error("not_found", "Not found.", status.HTTP_404_NOT_FOUND)
+
+
+def catalog_error(code, message, http_status, fields=None):
+    error = {"code": code, "message": message}
+    if fields:
+        error["fields"] = fields
+    return Response({"error": error}, status=http_status)

@@ -24,6 +24,7 @@ def debug_urlpatterns():
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("gd/api/catalog/", include("files.catalog_api.urls")),
     path("gd/api/files/", include("files.urls")),
     path("gd/api/integrations/", include("integrations.urls")),
     path("api/files/", include("files.urls")),

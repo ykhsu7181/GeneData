@@ -2,7 +2,7 @@
 title: GeneData Active Documents
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-08
 supersedes: null
 ---
 
@@ -57,6 +57,15 @@ supersedes: null
 | ADR-005 第三阶段 Gate E E1 交付状态与首次 G6 运行批准 | `docs/audits/GeneData_ADR005_阶段三GateE_E1交付状态与首次G6运行批准_20261204.md` | reference；历史首次运行批准记录；首次 G6 后续已按固定 commit 运行并通过独立证据评审 |
 | ADR-005 第三阶段首次 G6 运行独立评审与状态记录 | `docs/audits/GeneData_ADR005_阶段三首次G6运行独立评审与状态记录_20261204.md` | reference；CI #63 基于固定 commit `7bc6886` 成功，artifact 外层及内部校验、最小业务闭环、权限、幂等、旧表零访问和脱敏复核均通过；开发/生产未执行 migration，生产尚未部署 |
 | ADR-005 第三阶段总体收口评审 | `docs/audits/GeneData_ADR005_阶段三总体收口评审_20261204.md` | reference；Gate A、C1-C4、G5、G6 及本地回归满足阶段完成标准；开发与 CI 收口完成，开发和生产数据库未执行阶段三 migration，生产尚未部署 |
+| ADR-005 第四阶段正式 API 与前端实施 | `docs/architecture/GeneData_ADR005_第四阶段正式API与前端实施方案.md` | active；Gate A 已通过独立评审；Gate B 第一批 Session、Registry、Project API 已完成本地实现，其他批次待实施；Gate C、migration、开发/生产数据库和生产均未授权 |
+| ADR-005 第四阶段正式 API 与前端页面清单 | `docs/architecture/GeneData_ADR005_第四阶段正式API与前端页面清单.md` | active；Gate A 契约基线，不代表 API 或页面已经实现，不构成 Gate B/C 实施授权 |
+| ADR-005 第四阶段 Gate A 契约与实施矩阵 | `docs/architecture/GeneData_ADR005_第四阶段GateA契约与实施矩阵.md` | active；31 个端点、权限投影、并发、错误、唯一 service 去向和前端复用边界已固定；Gate B 第一批已本地实现，Gate C 未授权 |
+| ADR-005 第四阶段 Gate A 机器契约 | `docs/contracts/GeneData_catalog_api_v1.json` | active；状态为 `gate-b-partial-session-registry-project`；第一批 15 个端点已实现，其余 16 个仍未实现 |
+| ADR-005 第四阶段 Gate A 独立交付评审 | `docs/audits/GeneData_ADR005_第四阶段GateA独立交付评审_20261208.md` | reference；Gate A 评审通过，后续 Gate B 已获独立批准；不构成 Gate C、migration、数据库或生产授权 |
+| ADR-005 第四阶段实施方案独立评审 | `docs/audits/GeneData_ADR005_第四阶段实施方案独立评审_20261204.md` | reference；修订后评审通过，建议并已获批仅进入 Gate A |
+| ADR-005 第四阶段方案与 Gate A 批准记录 | `docs/audits/GeneData_ADR005_第四阶段方案与GateA批准记录_20261208.md` | reference；2026-12-08 正式批准第四阶段方案，仅授权 Gate A；Gate B/C 需分别重新申请 |
+| ADR-005 第四阶段 Gate B 批准记录 | `docs/audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md` | reference；Gate A 评审通过后正式批准 Gate B 后端 API 实施；Gate C、migration、开发/生产数据库、生产和真实数据均未授权 |
+| ADR-005 第四阶段 Gate B 第一批独立交付评审 | `docs/audits/GeneData_ADR005_第四阶段GateB第一批独立交付评审_20261208.md` | reference；Session、Registry、Project 共 15 个端点已完成本地实现、独立评审和完整后端回归；尚未提交、推送或运行远程 CI；Gate B 其他批次未实施 |
 | ADR-005 第三阶段 Gate C3 材料上下文与外部标识设计 | `docs/architecture/GeneData_ADR005_阶段三GateC3材料上下文与外部标识设计.md` | active；Registry/Profile 前置能力和通用 Namespace 资产 Profile 约束已获批准；不授权旧模型删除或生产操作 |
 | ADR-005 第三阶段 Gate C3 材料上下文与外部标识设计评审 | `docs/audits/GeneData_ADR005_阶段三GateC3材料上下文与外部标识设计评审_20261201.md` | reference；修订后技术评审通过，并记录实施前发现的 Namespace Profile 约束缺口及批准处置；C3 删除尚未批准 |
 | ADR-005 第三阶段 Gate C3 Registry 前置能力实施评审 | `docs/audits/GeneData_ADR005_阶段三GateC3Registry前置能力实施评审_20261201.md` | reference；commit `0c86c81` 与 CI run `46552573447` 成功；C3-T0 后续也已完成交付，不授权旧模型删除或生产操作 |

@@ -1,0 +1,373 @@
+{
+  "contract": "genedata-catalog-api-v1",
+  "status": "gate-b-partial-session-registry-project",
+  "base_path": "/gd/api/catalog/",
+  "authentication": "django-session",
+  "csrf": "required-for-all-unsafe-methods-including-login",
+  "content_digest_algorithm": "canonical-json-sha256-v1",
+  "error_shape": ["error.code", "error.message", "error.fields"],
+  "projection_rules": {
+    "anonymous_asset_omits": [
+      "project_code",
+      "current_user_role",
+      "created_by",
+      "audit_events"
+    ],
+    "anonymous_metadata": "profile-public-fields-only",
+    "anonymous_context": "profile-public-fields-only",
+    "unauthorized_object": "404-not-found"
+  },
+  "forbidden_response_fields": [
+    "file_path",
+    "server_path",
+    "absolute_path",
+    "normalized_value",
+    "schema_digest",
+    "password",
+    "token",
+    "secret"
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/session/",
+      "audience": "everyone",
+      "csrf": false,
+      "service": "django.contrib.auth.get_user",
+      "service_status": "framework",
+      "request_fields": [],
+      "response_fields": ["authenticated", "user", "capabilities"],
+      "implemented": true
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/session/login/",
+      "audience": "anonymous",
+      "csrf": true,
+      "service": "django.contrib.auth.authenticate+login",
+      "service_status": "framework",
+      "request_fields": ["username", "password"],
+      "response_fields": ["authenticated", "user", "capabilities"],
+      "implemented": true
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/session/logout/",
+      "audience": "authenticated",
+      "csrf": true,
+      "service": "django.contrib.auth.logout",
+      "service_status": "framework",
+      "request_fields": [],
+      "response_fields": [],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/registry/asset-profiles/",
+      "audience": "authenticated",
+      "csrf": false,
+      "service": "files.services.data_asset_registry_service.load_data_asset_registry",
+      "service_status": "existing",
+      "request_fields": ["data_type_key", "profile_key"],
+      "response_fields": ["items", "total", "data_type_key", "profile_key", "profile_family", "schema_version", "metadata_schema", "public_metadata_fields", "file_roles", "context_rules", "asset_relation_rules"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/registry/context-profiles/",
+      "audience": "authenticated",
+      "csrf": false,
+      "service": "files.services.data_asset_registry_service.load_data_asset_registry",
+      "service_status": "existing",
+      "request_fields": ["context_type_key", "profile_key"],
+      "response_fields": ["items", "total", "context_type_key", "profile_key", "schema_version", "metadata_schema", "public_metadata_fields", "relation_rules"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/registry/namespaces/",
+      "audience": "authenticated",
+      "csrf": false,
+      "service": "files.services.data_asset_registry_service.load_data_asset_registry",
+      "service_status": "existing",
+      "request_fields": [],
+      "response_fields": ["items", "total", "key", "display_name", "value_hint", "allowed_targets", "resolver_template", "deprecated"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/registry/relations/",
+      "audience": "authenticated",
+      "csrf": false,
+      "service": "files.services.data_asset_registry_service.load_data_asset_registry",
+      "service_status": "existing",
+      "request_fields": [],
+      "response_fields": ["items", "total", "key", "display_name", "source_kind", "target_kind", "direction", "description"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/projects/",
+      "audience": "authenticated",
+      "csrf": false,
+      "service": "files.services.project_query_service.query_user_projects",
+      "service_status": "existing",
+      "request_fields": ["limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "project_code", "project_name", "status", "description", "current_user_role", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/projects/",
+      "audience": "authenticated",
+      "csrf": true,
+      "service": "files.services.project_service.create_project",
+      "service_status": "existing",
+      "request_fields": ["project_code", "project_name", "description"],
+      "response_fields": ["project_code", "project_name", "status", "description", "current_user_role", "created_at", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/projects/{project_code}/",
+      "audience": "project-member",
+      "csrf": false,
+      "service": "files.services.project_query_service.get_project_detail",
+      "service_status": "existing",
+      "request_fields": ["project_code"],
+      "response_fields": ["project_code", "project_name", "status", "description", "current_user_role", "created_at", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/projects/{project_code}/members/",
+      "audience": "project-member",
+      "csrf": false,
+      "service": "files.services.project_query_service.query_project_members",
+      "service_status": "existing",
+      "request_fields": ["project_code", "limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "user_id", "username", "display_name", "role", "created_at", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/projects/{project_code}/members/",
+      "audience": "owner-or-manager",
+      "csrf": true,
+      "service": "files.services.project_service.add_project_member",
+      "service_status": "existing",
+      "request_fields": ["project_code", "username", "role", "reason"],
+      "response_fields": ["user_id", "username", "display_name", "role", "created_at", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/gd/api/catalog/projects/{project_code}/members/{user_id}/",
+      "audience": "owner-or-manager",
+      "csrf": true,
+      "service": "files.services.project_service.change_project_member_role",
+      "service_status": "existing",
+      "request_fields": ["project_code", "user_id", "role", "reason"],
+      "response_fields": ["user_id", "username", "display_name", "role", "created_at", "updated_at"],
+      "implemented": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/gd/api/catalog/projects/{project_code}/members/{user_id}/",
+      "audience": "owner-or-manager",
+      "csrf": true,
+      "service": "files.services.project_service.remove_project_member",
+      "service_status": "existing",
+      "request_fields": ["project_code", "user_id", "reason"],
+      "response_fields": [],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/projects/{project_code}/audit-events/",
+      "audience": "project-member",
+      "csrf": false,
+      "service": "files.services.project_query_service.query_core_audit_events",
+      "service_status": "existing",
+      "request_fields": ["project_code", "asset_code", "context_code", "event_type", "limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "event_id", "event_type", "actor", "asset_code", "context_code", "subject_user", "from_value", "to_value", "reason", "created_at"],
+      "implemented": true
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/assets/",
+      "audience": "everyone",
+      "csrf": false,
+      "service": "files.services.data_asset_query_service.query_data_assets",
+      "service_status": "extend_existing",
+      "request_fields": ["q", "asset_code", "project_code", "data_type_key", "profile_key", "status", "visibility", "context_code", "namespace_key", "external_value", "limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "asset_code", "name", "project_code", "data_type_key", "profile_key", "version", "status", "visibility", "description", "metadata", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/assets/{asset_code}/",
+      "audience": "asset-reader",
+      "csrf": false,
+      "service": "files.services.data_asset_query_service.get_data_asset_detail",
+      "service_status": "extend_existing",
+      "request_fields": ["asset_code"],
+      "response_fields": ["asset_code", "name", "project_code", "data_type_key", "profile_key", "schema_version", "version", "status", "visibility", "description", "metadata", "files", "contexts", "relations", "external_identifiers", "available_actions", "content_digest", "created_at", "updated_at", "published_at"],
+      "implemented": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/gd/api/catalog/assets/{asset_code}/draft/",
+      "audience": "asset-editor",
+      "csrf": true,
+      "service": "files.services.data_asset_service.update_data_asset_draft",
+      "service_status": "extend_existing",
+      "request_fields": ["asset_code", "content_digest", "name", "version", "description", "visibility", "metadata", "context_links", "asset_relations"],
+      "response_fields": ["asset_code", "status", "content_digest", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/assets/{asset_code}/transitions/",
+      "audience": "lifecycle-role",
+      "csrf": true,
+      "service": "files.services.data_asset_service.transition_data_asset",
+      "service_status": "existing",
+      "request_fields": ["asset_code", "action", "reason"],
+      "response_fields": ["asset_code", "status", "available_actions", "updated_at", "published_at"],
+      "implemented": false
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/assets/{asset_code}/external-identifiers/",
+      "audience": "asset-editor",
+      "csrf": true,
+      "service": "files.services.external_identifier_service.add_external_identifier",
+      "service_status": "existing",
+      "request_fields": ["asset_code", "namespace_key", "value"],
+      "response_fields": ["identifier_id", "namespace_key", "display_value", "resolver_url", "created_at"],
+      "implemented": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/gd/api/catalog/assets/{asset_code}/external-identifiers/{identifier_id}/",
+      "audience": "asset-editor",
+      "csrf": true,
+      "service": "files.services.external_identifier_service.remove_external_identifier",
+      "service_status": "existing",
+      "request_fields": ["asset_code", "identifier_id"],
+      "response_fields": [],
+      "implemented": false
+    },
+    {
+      "method": "GET,HEAD",
+      "path": "/gd/api/catalog/assets/{asset_code}/files/{file_code}/content/",
+      "audience": "file-reader",
+      "csrf": false,
+      "service": "files.services.data_asset_access_service.resolve_file_code_content_access+files.services.data_asset_access_service.build_data_asset_file_response",
+      "service_status": "existing",
+      "request_fields": ["asset_code", "file_code", "range"],
+      "response_fields": [],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/assets/{asset_code}/jbrowse/status/",
+      "audience": "asset-reader",
+      "csrf": false,
+      "service": "files.services.jbrowse_asset_config_service.get_jbrowse_asset_status",
+      "service_status": "existing",
+      "request_fields": ["asset_code"],
+      "response_fields": ["status", "ready", "annotation_asset_code", "reference_asset_code", "default_location"],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/assets/{asset_code}/jbrowse/config/",
+      "audience": "asset-reader",
+      "csrf": false,
+      "service": "files.services.jbrowse_asset_config_service.get_jbrowse_asset_config",
+      "service_status": "existing",
+      "request_fields": ["asset_code"],
+      "response_fields": ["config", "status"],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/contexts/",
+      "audience": "project-member",
+      "csrf": false,
+      "service": "files.services.context_query_service.query_contexts",
+      "service_status": "gate_b_new",
+      "request_fields": ["project_code", "context_type_key", "profile_key", "status", "context_code", "limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "context_code", "name", "project_code", "context_type_key", "profile_key", "status", "description", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/contexts/{context_code}/",
+      "audience": "project-member",
+      "csrf": false,
+      "service": "files.services.context_query_service.get_context_detail",
+      "service_status": "gate_b_new",
+      "request_fields": ["context_code"],
+      "response_fields": ["context_code", "name", "project_code", "context_type_key", "profile_key", "schema_version", "status", "description", "metadata", "relations", "external_identifiers", "available_actions", "content_digest", "created_at", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/gd/api/catalog/contexts/{context_code}/draft/",
+      "audience": "context-editor",
+      "csrf": true,
+      "service": "files.services.context_service.update_context_draft",
+      "service_status": "extend_existing",
+      "request_fields": ["context_code", "content_digest", "name", "description", "metadata", "relations"],
+      "response_fields": ["context_code", "status", "content_digest", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/contexts/{context_code}/transitions/",
+      "audience": "owner-or-manager",
+      "csrf": true,
+      "service": "files.services.context_service.transition_context",
+      "service_status": "existing",
+      "request_fields": ["context_code", "action", "reason"],
+      "response_fields": ["context_code", "status", "available_actions", "updated_at"],
+      "implemented": false
+    },
+    {
+      "method": "POST",
+      "path": "/gd/api/catalog/contexts/{context_code}/external-identifiers/",
+      "audience": "context-editor",
+      "csrf": true,
+      "service": "files.services.external_identifier_service.add_external_identifier",
+      "service_status": "existing",
+      "request_fields": ["context_code", "namespace_key", "value"],
+      "response_fields": ["identifier_id", "namespace_key", "display_value", "resolver_url", "created_at"],
+      "implemented": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/gd/api/catalog/contexts/{context_code}/external-identifiers/{identifier_id}/",
+      "audience": "context-editor",
+      "csrf": true,
+      "service": "files.services.external_identifier_service.remove_external_identifier",
+      "service_status": "existing",
+      "request_fields": ["context_code", "identifier_id"],
+      "response_fields": [],
+      "implemented": false
+    },
+    {
+      "method": "GET",
+      "path": "/gd/api/catalog/reviews/",
+      "audience": "owner-or-manager",
+      "csrf": false,
+      "service": "files.services.data_asset_query_service.query_review_assets",
+      "service_status": "extend_existing",
+      "request_fields": ["project_code", "status", "data_type_key", "limit", "offset"],
+      "response_fields": ["items", "total", "limit", "offset", "asset_code", "name", "project_code", "data_type_key", "profile_key", "status", "submitted_at", "updated_at"],
+      "implemented": false
+    }
+  ]
+}

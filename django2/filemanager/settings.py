@@ -39,6 +39,7 @@ REST_FRAMEWORK = {
     # ``format`` is a public file-discovery filter, not a renderer override.
     'URL_FORMAT_OVERRIDE': None,
     'DEFAULT_THROTTLE_RATES': {
+        'catalog_login': os.environ.get('GENEDATA_CATALOG_LOGIN_RATE', '10/minute'),
         'external_metadata': os.environ.get('GENEDATA_METADATA_RATE', '120/minute'),
         'external_content': os.environ.get('GENEDATA_CONTENT_RATE', '30/minute'),
         'external_manifest': os.environ.get('GENEDATA_MANIFEST_RATE', '30/minute'),
