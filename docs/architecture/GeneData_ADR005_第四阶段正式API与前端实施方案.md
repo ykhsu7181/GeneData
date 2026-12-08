@@ -12,7 +12,7 @@ supersedes: null
 
 本文依据已完成开发与 CI 收口的 ADR-005 前三阶段，规划第四阶段正式用户 API 和前端。本文于 2026-12-08 正式批准为 `active`，并先批准完成 Gate A“契约、授权与页面边界固定”。Gate A 通过独立评审后，用户于同日另行批准进入 Gate B“正式后端 API”。
 
-当前批准允许按 Gate A 契约分批实施和评审 Gate B 后端 API；第一批 Session、Registry 和 Project API 已完成本地实现，尚未提交、推送或运行远程 CI。仍不授权 Gate C 前端页面与 G7、model、migration、开发或生产数据库操作、生产部署、真实数据导入、网页上传或 Token 实现。Gate B 详细授权边界见 [Gate B 批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)。
+当前批准允许按 Gate A 契约分批实施和评审 Gate B 后端 API；第一批 Session、Registry 和 Project API 已由 commit `ddcee87c9067ba1711dd564ced6b6d70ba0ad697` 独立提交推送，普通 CI run `47966590216` 成功。下一批进入 DataAsset 核心 API。仍不授权 Gate C 前端页面与 G7、model、migration、开发或生产数据库操作、生产部署、真实数据导入、网页上传或 Token 实现。Gate B 详细授权边界见 [Gate B 批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)。
 
 正式 API 与页面逐项清单见 [第四阶段正式 API 与前端页面清单](GeneData_ADR005_第四阶段正式API与前端页面清单.md)。
 
