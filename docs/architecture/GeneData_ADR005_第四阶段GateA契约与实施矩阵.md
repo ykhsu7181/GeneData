@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第四阶段 Gate A 契约与实施矩阵
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-18
 supersedes: null
 ---
 
@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry、Project API 和第二批 DataAsset 核心 API；Context/Identifier、文件/JBrowse/Review 仍未实现。第二批尚未提交、推送或运行远程 CI。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry、Project API 和第二批 DataAsset 核心 API；Context/Identifier、文件/JBrowse/Review 仍未实现。第二批已提交推送（`1b06202`），普通 CI #65 成功，详见 [交付状态](../audits/GeneData_ADR005_第四阶段GateB第二批交付状态_20261218.md)。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -200,4 +200,4 @@ Context 目录必须有当前用户可访问的 `project_code`，匿名没有全
 
 ## 9. Gate A 完成与后续审批
 
-Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；第一批已交付并通过远程 CI，第二批 DataAsset 核心 API 已完成本地实现和独立评审但尚未提交、推送或运行远程 CI。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。
+Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；第一、二批均已完成独立提交推送和普通 CI，下一批为 Context/ExternalIdentifier。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。
