@@ -8,6 +8,18 @@ class LifecyclePolicyError(ValueError):
     """Raised when an action is unknown or invalid for the current state."""
 
 
+class LifecycleUnknownAction(LifecyclePolicyError):
+    pass
+
+
+class LifecycleStateConflict(LifecyclePolicyError):
+    pass
+
+
+class LifecyclePermissionDenied(LifecyclePolicyError):
+    pass
+
+
 @dataclass(frozen=True)
 class TransitionRule:
     source: str
@@ -63,11 +75,13 @@ def _resolve_transition(rules, object_name, action, current_status, role):
     try:
         rule = rules[action]
     except KeyError as exc:
-        raise LifecyclePolicyError(f"Unknown {object_name} lifecycle action: {action}") from exc
+        raise LifecycleUnknownAction(
+            f"Unknown {object_name} lifecycle action: {action}"
+        ) from exc
     if current_status != rule.source:
-        raise LifecyclePolicyError(
+        raise LifecycleStateConflict(
             f"Cannot {action} {object_name} from {current_status}; expected {rule.source}"
         )
     if role not in rule.allowed_roles:
-        raise LifecyclePolicyError(f"Role {role} cannot {action} {object_name}")
+        raise LifecyclePermissionDenied(f"Role {role} cannot {action} {object_name}")
     return rule

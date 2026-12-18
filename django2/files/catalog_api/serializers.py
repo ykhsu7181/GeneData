@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.validators import RegexValidator
 from rest_framework import serializers
 
-from files.models import CoreAuditEvent, Project, ProjectMembership
+from files.models import CoreAuditEvent, DataAsset, Project, ProjectMembership
 
 
 project_code_validator = RegexValidator(
@@ -19,6 +19,82 @@ class SessionLoginSerializer(serializers.Serializer):
 class PaginationSerializer(serializers.Serializer):
     limit = serializers.IntegerField(required=False, default=50, min_value=1, max_value=200)
     offset = serializers.IntegerField(required=False, default=0, min_value=0)
+
+
+class StrictInputSerializer(serializers.Serializer):
+    """Reject unapproved API input instead of silently discarding it."""
+
+    def to_internal_value(self, data):
+        unknown = set(data.keys()) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({
+                key: ["Unknown field."] for key in sorted(unknown)
+            })
+        return super().to_internal_value(data)
+
+
+class DataAssetListFilterSerializer(StrictInputSerializer):
+    q = serializers.CharField(required=False, default="", max_length=255)
+    asset_code = serializers.CharField(required=False, default="", max_length=100)
+    project_code = serializers.CharField(required=False, default="", max_length=100)
+    data_type_key = serializers.CharField(required=False, default="", max_length=100)
+    profile_key = serializers.CharField(required=False, default="", max_length=100)
+    status = serializers.ChoiceField(
+        required=False, default="", choices=[("", "All"), *DataAsset.STATUS_CHOICES]
+    )
+    visibility = serializers.ChoiceField(
+        required=False, default="", choices=[("", "All"), *DataAsset.VISIBILITY_CHOICES]
+    )
+    context_code = serializers.CharField(required=False, default="", max_length=100)
+    namespace_key = serializers.CharField(required=False, default="", max_length=100)
+    external_value = serializers.CharField(required=False, default="", max_length=255)
+    limit = serializers.IntegerField(required=False, default=50, min_value=1, max_value=200)
+    offset = serializers.IntegerField(required=False, default=0, min_value=0)
+
+    def validate(self, attrs):
+        if bool(attrs["namespace_key"]) != bool(attrs["external_value"]):
+            raise serializers.ValidationError(
+                "namespace_key and external_value must be supplied together."
+            )
+        return attrs
+
+
+class DataAssetContextLinkInputSerializer(StrictInputSerializer):
+    context_code = serializers.CharField(max_length=100)
+    relation_type = serializers.CharField(max_length=100)
+    position = serializers.IntegerField(required=False, default=0, min_value=0)
+
+
+class DataAssetRelationInputSerializer(StrictInputSerializer):
+    target_asset_code = serializers.CharField(max_length=100)
+    relation_type = serializers.CharField(max_length=100)
+
+
+class DataAssetDraftUpdateSerializer(StrictInputSerializer):
+    content_digest = serializers.RegexField(regex=r"^[0-9a-f]{64}$")
+    name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    version = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=100
+    )
+    description = serializers.CharField(required=False, allow_blank=True)
+    visibility = serializers.ChoiceField(
+        required=False, choices=DataAsset.VISIBILITY_CHOICES
+    )
+    metadata = serializers.JSONField(required=False)
+    context_links = DataAssetContextLinkInputSerializer(required=False, many=True)
+    asset_relations = DataAssetRelationInputSerializer(required=False, many=True)
+
+    def validate(self, attrs):
+        if set(attrs) == {"content_digest"}:
+            raise serializers.ValidationError("At least one draft field is required.")
+        return attrs
+
+
+class DataAssetTransitionSerializer(StrictInputSerializer):
+    action = serializers.ChoiceField(choices=(
+        "submit", "return", "approve", "withdraw_approval", "release", "archive"
+    ))
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class AssetProfileFilterSerializer(serializers.Serializer):

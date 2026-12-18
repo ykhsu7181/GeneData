@@ -3,6 +3,10 @@ from django.urls import path
 from files.catalog_api.views import (
     AssetProfileRegistryView,
     ContextProfileRegistryView,
+    DataAssetDetailView,
+    DataAssetDraftUpdateView,
+    DataAssetListView,
+    DataAssetTransitionView,
     NamespaceRegistryView,
     ProjectAuditEventListView,
     ProjectDetailView,
@@ -41,6 +45,22 @@ urlpatterns = [
         "registry/relations/",
         RelationRegistryView.as_view(),
         name="relation-list",
+    ),
+    path("assets/", DataAssetListView.as_view(), name="asset-list"),
+    path(
+        "assets/<str:asset_code>/",
+        DataAssetDetailView.as_view(),
+        name="asset-detail",
+    ),
+    path(
+        "assets/<str:asset_code>/draft/",
+        DataAssetDraftUpdateView.as_view(),
+        name="asset-draft-update",
+    ),
+    path(
+        "assets/<str:asset_code>/transitions/",
+        DataAssetTransitionView.as_view(),
+        name="asset-transition",
     ),
     path("projects/", ProjectListCreateView.as_view(), name="project-list"),
     path(

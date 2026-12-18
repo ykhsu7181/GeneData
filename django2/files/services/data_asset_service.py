@@ -1,5 +1,6 @@
 """ADR-005 unique write boundary for DataAsset draft content and lifecycle."""
 
+import hmac
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -15,10 +16,17 @@ from files.models import (
     DataAssetRelation,
     DataFile,
 )
-from files.services.core_audit_service import append_core_audit_event
+from files.services.core_audit_service import (
+    append_core_audit_event,
+    compute_core_audit_digest,
+)
 from files.services.core_content_snapshot import asset_content_snapshot
+from files.services.data_asset_access_service import filter_visible_data_assets
 from files.services.data_asset_lifecycle_policy import (
     LifecyclePolicyError,
+    LifecyclePermissionDenied,
+    LifecycleStateConflict,
+    LifecycleUnknownAction,
     resolve_data_asset_transition,
 )
 from files.services.data_asset_registry_service import (
@@ -40,6 +48,10 @@ class DataAssetConflictError(DataAssetServiceError):
     pass
 
 
+class DataAssetContentConflict(DataAssetConflictError):
+    pass
+
+
 @dataclass(frozen=True)
 class AssetFileInput:
     data_file: object
@@ -56,8 +68,21 @@ class AssetContextInput:
 
 
 @dataclass(frozen=True)
+class AssetContextCodeInput:
+    context_code: str
+    relation_type: str
+    position: int = 0
+
+
+@dataclass(frozen=True)
 class AssetRelationInput:
     target_asset: object
+    relation_type: str
+
+
+@dataclass(frozen=True)
+class AssetRelationCodeInput:
+    target_asset_code: str
     relation_type: str
 
 
@@ -130,6 +155,7 @@ def update_data_asset_draft(
     *, asset, actor, metadata=None, file_memberships=None, context_links=None,
     asset_relations=None, name=None, version=None, description=None,
     visibility=None, data_type_key=None, profile_key=None, registry=None,
+    expected_content_digest=None,
 ):
     registry = registry or load_data_asset_registry()
     provided_files = None if file_memberships is None else tuple(file_memberships)
@@ -137,15 +163,32 @@ def update_data_asset_draft(
     provided_relations = None if asset_relations is None else tuple(asset_relations)
     with transaction.atomic():
         lock_project_for_core_write(asset.project_id)
+        relation_codes = tuple(
+            item.target_asset_code
+            for item in (provided_relations or ())
+            if isinstance(item, AssetRelationCodeInput)
+        )
+        relation_code_ids = _asset_ids_by_code(relation_codes, user=actor)
         asset_ids = {asset.pk}
         if provided_relations is not None:
-            asset_ids.update(item.target_asset.pk for item in provided_relations)
+            asset_ids.update(
+                item.target_asset.pk
+                for item in provided_relations
+                if isinstance(item, AssetRelationInput)
+            )
+            asset_ids.update(relation_code_ids.values())
         locked_assets = _lock_data_assets(asset_ids)
         locked = locked_assets[asset.pk]
         _require_edit_permission(locked, actor)
         if locked.status != DataAsset.STATUS_DRAFT:
             raise DataAssetConflictError("Only a draft DataAsset can be edited.")
         before = asset_content_snapshot(locked)
+        if expected_content_digest is not None:
+            current_digest = compute_core_audit_digest(before)
+            if not hmac.compare_digest(str(expected_content_digest), current_digest):
+                raise DataAssetContentConflict(
+                    "The DataAsset changed after it was read."
+                )
         next_type = data_type_key or locked.data_type_key
         next_profile_key = profile_key or locked.profile_key
         next_metadata = locked.metadata if metadata is None else metadata
@@ -167,7 +210,11 @@ def update_data_asset_draft(
         except DataAssetRegistryError as exc:
             raise DataAssetServiceError(str(exc)) from exc
         contexts = (
-            _lock_context_inputs(provided_contexts)
+            _lock_context_inputs(
+                _resolve_context_code_inputs(
+                    provided_contexts, project_id=locked.project_id
+                )
+            )
             if provided_contexts is not None else _current_context_inputs(locked)
         )
         files = (
@@ -175,9 +222,8 @@ def update_data_asset_draft(
             if provided_files is not None else _current_file_inputs(locked)
         )
         relations = (
-            tuple(
-                AssetRelationInput(locked_assets[item.target_asset.pk], item.relation_type)
-                for item in provided_relations
+            _locked_relation_inputs(
+                provided_relations, locked_assets, relation_code_ids
             )
             if provided_relations is not None else _current_relation_inputs(locked)
         )
@@ -252,10 +298,24 @@ def transition_data_asset(*, asset, actor, action, reason="", registry=None):
         locked = locked_assets[asset.pk]
         _lock_non_asset_dependencies(locked)
         role = _require_project_role(locked.project, actor)
+        if (
+            action == "submit"
+            and role == "contributor"
+            and locked.created_by_id != actor.pk
+        ):
+            raise DataAssetPermissionDenied(
+                "A contributor may submit only a DataAsset they created."
+            )
         try:
             rule = resolve_data_asset_transition(action, locked.status, role)
-        except LifecyclePolicyError as exc:
+        except LifecycleStateConflict as exc:
+            raise DataAssetConflictError(str(exc)) from exc
+        except LifecyclePermissionDenied as exc:
             raise DataAssetPermissionDenied(str(exc)) from exc
+        except LifecycleUnknownAction as exc:
+            raise DataAssetServiceError(str(exc)) from exc
+        except LifecyclePolicyError as exc:
+            raise DataAssetServiceError(str(exc)) from exc
         if rule.reason_required and not str(reason or "").strip():
             raise DataAssetServiceError("A reason is required for this transition.")
         if rule.validation_level in {"complete", "release"}:
@@ -550,6 +610,58 @@ def _lock_relation_inputs(items):
     locked = _lock_data_assets(item.target_asset.pk for item in items)
     return tuple(
         AssetRelationInput(locked[item.target_asset.pk], item.relation_type)
+        for item in items
+    )
+
+
+def _asset_ids_by_code(asset_codes, *, user):
+    codes = tuple(asset_codes)
+    if not codes:
+        return {}
+    rows = filter_visible_data_assets(
+        DataAsset.objects.filter(asset_code__in=codes), user=user
+    ).values_list("asset_code", "pk")
+    resolved = dict(rows)
+    if set(resolved) != set(codes):
+        raise DataAssetServiceError("A related DataAsset no longer exists.")
+    return resolved
+
+
+def _resolve_context_code_inputs(items, *, project_id):
+    items = tuple(items)
+    codes = tuple(
+        item.context_code
+        for item in items
+        if isinstance(item, AssetContextCodeInput)
+    )
+    contexts = {
+        context.context_code: context
+        for context in ContextEntity.objects.filter(
+            context_code__in=codes, project_id=project_id
+        )
+    }
+    if set(contexts) != set(codes):
+        raise DataAssetServiceError("A related ContextEntity no longer exists.")
+    return tuple(
+        AssetContextInput(
+            contexts[item.context_code], item.relation_type, item.position
+        )
+        if isinstance(item, AssetContextCodeInput)
+        else item
+        for item in items
+    )
+
+
+def _locked_relation_inputs(items, locked_assets, relation_code_ids):
+    return tuple(
+        AssetRelationInput(
+            locked_assets[
+                relation_code_ids[item.target_asset_code]
+                if isinstance(item, AssetRelationCodeInput)
+                else item.target_asset.pk
+            ],
+            item.relation_type,
+        )
         for item in items
     )
 

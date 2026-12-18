@@ -21,6 +21,9 @@ from files.catalog_api.serializers import (
     AssetProfileFilterSerializer,
     ContextProfileFilterSerializer,
     CoreAuditEventOutputSerializer,
+    DataAssetDraftUpdateSerializer,
+    DataAssetListFilterSerializer,
+    DataAssetTransitionSerializer,
     PaginationSerializer,
     ProjectAuditFilterSerializer,
     ProjectCreateSerializer,
@@ -37,7 +40,27 @@ from files.catalog_api.serializers import (
     user_by_exact_username,
 )
 from files.models import ProjectMembership
+from files.services.core_audit_service import compute_core_audit_digest
+from files.services.core_content_snapshot import asset_content_snapshot
+from files.services.data_asset_query_service import (
+    DataAssetQueryError,
+    DataAssetQueryNotFound,
+    available_data_asset_actions,
+    get_data_asset_detail,
+    get_visible_data_asset,
+    query_data_assets,
+)
 from files.services.data_asset_registry_service import load_data_asset_registry
+from files.services.data_asset_service import (
+    AssetContextCodeInput,
+    AssetRelationCodeInput,
+    DataAssetConflictError,
+    DataAssetContentConflict,
+    DataAssetPermissionDenied,
+    DataAssetServiceError,
+    transition_data_asset,
+    update_data_asset_draft,
+)
 from files.services.project_query_service import (
     ProjectQueryError,
     ProjectQueryNotFound,
@@ -201,6 +224,98 @@ class RelationRegistryView(CatalogAuthenticatedAPIView):
             if not registry.resolve_current_relation(key).deprecated
         ]
         return Response({"items": items, "total": len(items)})
+
+
+class DataAssetListView(CatalogAPIView):
+    def get(self, request):
+        query = DataAssetListFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_data_assets(user=request.user, **query.validated_data)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        return Response({
+            "items": tuple(_data_asset_list_item(item) for item in page.items),
+            "total": page.total,
+            "limit": page.limit,
+            "offset": page.offset,
+        })
+
+
+class DataAssetDetailView(CatalogAPIView):
+    def get(self, request, asset_code):
+        try:
+            detail = get_data_asset_detail(asset_code=asset_code, user=request.user)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        return Response(detail)
+
+
+class DataAssetDraftUpdateView(CatalogAuthenticatedAPIView):
+    def patch(self, request, asset_code):
+        require_authenticated(request)
+        serializer = DataAssetDraftUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            asset = get_visible_data_asset(asset_code=asset_code, user=request.user)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        payload = dict(serializer.validated_data)
+        digest = payload.pop("content_digest")
+        if "context_links" in payload:
+            payload["context_links"] = tuple(
+                AssetContextCodeInput(**item) for item in payload["context_links"]
+            )
+        if "asset_relations" in payload:
+            payload["asset_relations"] = tuple(
+                AssetRelationCodeInput(**item) for item in payload["asset_relations"]
+            )
+        try:
+            updated = update_data_asset_draft(
+                asset=asset,
+                actor=request.user,
+                expected_content_digest=digest,
+                **payload,
+            )
+        except DataAssetServiceError as exc:
+            return data_asset_service_error(exc)
+        return Response({
+            "asset_code": updated.asset_code,
+            "status": updated.status,
+            "content_digest": compute_core_audit_digest(
+                asset_content_snapshot(updated)
+            ),
+            "updated_at": updated.updated_at,
+        })
+
+
+class DataAssetTransitionView(CatalogAuthenticatedAPIView):
+    def post(self, request, asset_code):
+        require_authenticated(request)
+        serializer = DataAssetTransitionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            asset = get_visible_data_asset(asset_code=asset_code, user=request.user)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        try:
+            updated = transition_data_asset(
+                asset=asset, actor=request.user, **serializer.validated_data
+            )
+        except DataAssetServiceError as exc:
+            return data_asset_service_error(exc)
+        return Response({
+            "asset_code": updated.asset_code,
+            "status": updated.status,
+            "available_actions": available_data_asset_actions(
+                asset=updated, user=request.user
+            ),
+            "updated_at": updated.updated_at,
+            "published_at": updated.published_at,
+        })
 
 
 class ProjectListCreateView(CatalogAuthenticatedAPIView):
@@ -367,6 +482,14 @@ def require_authenticated(request):
         raise NotAuthenticated()
 
 
+def _data_asset_list_item(item):
+    fields = (
+        "asset_code", "name", "project_code", "data_type_key", "profile_key",
+        "version", "status", "visibility", "description", "metadata", "updated_at",
+    )
+    return {key: item[key] for key in fields if key in item}
+
+
 def enforce_csrf(request):
     check = CSRFCheck(lambda csrf_request: None)
     check.process_request(request._request)
@@ -444,6 +567,30 @@ def project_query_error(exc):
             status.HTTP_401_UNAUTHORIZED,
         )
     return validation_error({"query": ["Invalid query parameters."]})
+
+
+def data_asset_query_error(exc):
+    if isinstance(exc, DataAssetQueryNotFound):
+        return not_found()
+    return validation_error({"query": ["Invalid query parameters."]})
+
+
+def data_asset_service_error(exc):
+    if isinstance(exc, DataAssetContentConflict):
+        return catalog_error(
+            "content_conflict",
+            "The DataAsset changed after it was read.",
+            status.HTTP_409_CONFLICT,
+        )
+    if isinstance(exc, DataAssetConflictError):
+        return catalog_error(
+            "state_conflict",
+            "The DataAsset conflicts with its current state.",
+            status.HTTP_409_CONFLICT,
+        )
+    if isinstance(exc, DataAssetPermissionDenied):
+        return permission_denied()
+    return validation_error({"request": ["The requested DataAsset change is invalid."]})
 
 
 def project_service_error(exc):

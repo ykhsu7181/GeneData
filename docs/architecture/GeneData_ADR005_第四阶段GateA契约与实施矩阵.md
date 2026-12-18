@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry 和 Project API；Asset、Context/Identifier、文件/JBrowse/Review 仍未实现。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry、Project API 和第二批 DataAsset 核心 API；Context/Identifier、文件/JBrowse/Review 仍未实现。第二批尚未提交、推送或运行远程 CI。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -129,8 +129,8 @@ supersedes: null
 | Registry 4 项 | `data_asset_registry_service.load_data_asset_registry` | 已存在 | 只做安全投影，不返回路径、digest 或可执行内容 |
 | Project 列表/详情/成员读取/审计 | `project_query_service` | 第一批已新增 | 一个只读模块；先按成员过滤，再投影和分页 |
 | Project 创建/成员写入 | `project_service` | 已存在 | view 不直接写 ORM；保持最后 owner 和 reason 规则 |
-| Asset 列表/详情/审核队列 | `data_asset_query_service` | 扩展 | 加受限搜索、状态筛选、详情和审核查询，不新建第二查询层 |
-| Asset draft/生命周期/关系 | `data_asset_service` | 扩展或已存在 | 摘要比较必须在锁内；view 不拼接关系写入 |
+| Asset 列表/详情/审核队列 | `data_asset_query_service` | 第二批已扩展列表与详情；审核队列待后续批次 | 加受限搜索、状态筛选、详情和审核查询，不新建第二查询层 |
+| Asset draft/生命周期/关系 | `data_asset_service` | 第二批已扩展核心 draft 与生命周期 | 摘要比较必须在锁内；view 不拼接关系写入 |
 | Asset/Context 外部编号 | `external_identifier_service` | 已存在 | 不返回 `normalized_value`，删除前重验目标及生命周期 |
 | 文件内容 | `data_asset_access_service` | 已存在 | 逐文件重新授权；只通过受控响应，不返回路径 |
 | JBrowse 状态/配置 | `jbrowse_asset_config_service` | 已存在 | URI 只指向受控文件入口；失败只返回安全原因码 |
@@ -191,13 +191,13 @@ Context 目录必须有当前用户可访问的 `project_code`，匿名没有全
 3. JSON 投影不包含禁止字段；
 4. draft PATCH 强制要求 `content_digest`；
 5. 摘要算法确定，内容变化必然改变摘要；
-6. 第一批 15 个 Session、Registry、Project 端点标记为已实现并可解析，其余 16 个端点仍不可解析；
+6. 第一批 15 个 Session、Registry、Project 端点和第二批 4 个 DataAsset 核心端点标记为已实现并可解析，其余 12 个端点仍不可解析；
 7. `project_query_service` 已成为现有唯一 Project 读取边界，计划新增的读取 service 只剩 `context_query_service`。
 
 现有 `test_data_asset_access_service`、`test_data_asset_query_service`、`test_project_service`、`test_context_write_service` 和 `test_data_asset_concurrency` 继续作为 service 边界证据。Gate A 不重复这些业务测试。
 
-上述临时断言已在第一批实现中替换为逐端点实现状态、路由解析、Session/CSRF、权限投影、错误映射和查询数测试；未实现端点继续保持不可解析断言。
+上述临时断言已在第一、二批实现中替换为逐端点实现状态、路由解析、Session/CSRF、权限投影、内容摘要并发保护、错误映射和查询测试；未实现端点继续保持不可解析断言。
 
 ## 9. Gate A 完成与后续审批
 
-Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准并完成第一批本地实现；这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。
+Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；第一批已交付并通过远程 CI，第二批 DataAsset 核心 API 已完成本地实现和独立评审但尚未提交、推送或运行远程 CI。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。

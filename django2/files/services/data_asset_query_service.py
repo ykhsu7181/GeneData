@@ -1,8 +1,12 @@
-"""Authorized internal query projection for the ADR-005 new warehouse core."""
+"""Authorized read boundary for the ADR-005 DataAsset catalog API."""
 
 from dataclasses import dataclass
 
+from django.db.models import Q
+
 from files.models import AssetFileMembership, DataAsset
+from files.services.core_audit_service import compute_core_audit_digest
+from files.services.core_content_snapshot import asset_content_snapshot
 from files.services.data_asset_access_service import (
     filter_visible_asset_file_memberships,
     filter_visible_data_assets,
@@ -10,11 +14,23 @@ from files.services.data_asset_access_service import (
     resolve_data_asset_file_access,
     resolve_data_asset_relation_access,
 )
-from files.services.data_asset_registry_service import load_data_asset_registry
+from files.services.data_asset_lifecycle_policy import (
+    DATA_ASSET_TRANSITIONS,
+    LifecyclePolicyError,
+    resolve_data_asset_transition,
+)
+from files.services.data_asset_registry_service import (
+    DataAssetRegistryError,
+    load_data_asset_registry,
+)
 from files.services.project_service import get_project_role
 
 
 class DataAssetQueryError(ValueError):
+    pass
+
+
+class DataAssetQueryNotFound(DataAssetQueryError):
     pass
 
 
@@ -27,15 +43,12 @@ class DataAssetQueryPage:
 
 
 def query_data_assets(
-    *, user=None, asset_code="", project_code="", data_type_key="",
-    profile_key="", context_code="", namespace_key="", external_value="",
-    limit=50, offset=0, registry=None,
+    *, user=None, q="", asset_code="", project_code="", data_type_key="",
+    profile_key="", status="", visibility="", context_code="",
+    namespace_key="", external_value="", limit=50, offset=0, registry=None,
 ):
-    """Filter authorization first, then filters and pagination, then project rows."""
-    if not isinstance(limit, int) or limit < 1 or limit > 200:
-        raise DataAssetQueryError("limit must be an integer between 1 and 200")
-    if not isinstance(offset, int) or offset < 0:
-        raise DataAssetQueryError("offset must be a non-negative integer")
+    """Authorize rows before filtering, counting, pagination, and projection."""
+    _validate_page(limit, offset)
     if bool(namespace_key) != bool(external_value):
         raise DataAssetQueryError(
             "namespace_key and external_value must be supplied together"
@@ -44,6 +57,12 @@ def query_data_assets(
     queryset = filter_visible_data_assets(
         DataAsset.objects.select_related("project", "created_by"), user=user
     )
+    if q:
+        queryset = queryset.filter(
+            Q(asset_code__icontains=q)
+            | Q(name__icontains=q)
+            | Q(description__icontains=q)
+        )
     if asset_code:
         queryset = queryset.filter(asset_code=asset_code)
     if project_code:
@@ -52,16 +71,24 @@ def query_data_assets(
         queryset = queryset.filter(data_type_key=data_type_key)
     if profile_key:
         queryset = queryset.filter(profile_key=profile_key)
+    if status:
+        queryset = queryset.filter(status=status)
+    if visibility:
+        queryset = queryset.filter(visibility=visibility)
     if context_code:
         queryset = queryset.filter(context_links__context__context_code=context_code)
     if namespace_key:
         registry = registry or load_data_asset_registry()
-        namespace = registry.resolve_current_namespace(namespace_key)
-        normalized = namespace.normalize(external_value)
+        try:
+            namespace = registry.resolve_current_namespace(namespace_key)
+            normalized = namespace.normalize(external_value)
+        except (DataAssetRegistryError, ValueError) as exc:
+            raise DataAssetQueryError("Invalid external identifier filter") from exc
         queryset = queryset.filter(
             external_identifiers__namespace_key=namespace.key,
             external_identifiers__normalized_value=normalized,
         )
+
     queryset = queryset.distinct().order_by("asset_code")
     total = queryset.count()
     assets = tuple(queryset[offset:offset + limit])
@@ -74,7 +101,50 @@ def query_data_assets(
     )
 
 
+def get_data_asset_detail(*, asset_code, user=None, registry=None):
+    """Return one authorized asset or the same not-found result for hidden rows."""
+    asset = get_visible_data_asset(asset_code=asset_code, user=user)
+    return _project_asset(
+        asset, user=user, registry=registry or load_data_asset_registry()
+    )
+
+
+def get_visible_data_asset(*, asset_code, user=None):
+    asset = (
+        filter_visible_data_assets(
+            DataAsset.objects.select_related("project", "created_by"), user=user
+        )
+        .filter(asset_code=asset_code)
+        .first()
+    )
+    if asset is None:
+        raise DataAssetQueryNotFound("DataAsset is unavailable")
+    return asset
+
+
+def available_data_asset_actions(*, asset, user=None):
+    role = get_project_role(project=asset.project, user=user)
+    if role is None:
+        return ()
+    actions = []
+    for action in DATA_ASSET_TRANSITIONS:
+        try:
+            resolve_data_asset_transition(action, asset.status, role)
+        except LifecyclePolicyError:
+            continue
+        if (
+            action == "submit"
+            and role == "contributor"
+            and asset.created_by_id != getattr(user, "pk", None)
+        ):
+            continue
+        actions.append(action)
+    return tuple(actions)
+
+
 def _project_asset(asset, *, user, registry):
+    role = get_project_role(project=asset.project, user=user)
+    full = role is not None
     files = []
     memberships = filter_visible_asset_file_memberships(
         AssetFileMembership.objects.filter(asset=asset).select_related("data_file"),
@@ -88,6 +158,9 @@ def _project_asset(asset, *, user, registry):
             continue
         files.append({
             "file_code": membership.data_file.file_code,
+            "file_name": membership.data_file.file_name,
+            "file_size": membership.data_file.file_size,
+            "sha256": membership.data_file.sha256,
             "file_role": membership.file_role,
             "position": membership.position,
             "is_primary": membership.is_primary,
@@ -112,14 +185,22 @@ def _project_asset(asset, *, user, registry):
 
     relations = []
     relation_sets = (
-        ("outgoing", asset.outgoing_asset_relations.select_related("source_asset", "target_asset")),
-        ("incoming", asset.incoming_asset_relations.select_related("source_asset", "target_asset")),
+        ("outgoing", asset.outgoing_asset_relations.select_related(
+            "source_asset", "target_asset"
+        )),
+        ("incoming", asset.incoming_asset_relations.select_related(
+            "source_asset", "target_asset"
+        )),
     )
     for direction, queryset in relation_sets:
         for relation in queryset.order_by("relation_type", "id"):
             if not resolve_data_asset_relation_access(relation, user=user).allowed:
                 continue
-            other = relation.target_asset if direction == "outgoing" else relation.source_asset
+            other = (
+                relation.target_asset
+                if direction == "outgoing"
+                else relation.source_asset
+            )
             relations.append({
                 "direction": direction,
                 "relation_type": relation.relation_type,
@@ -127,28 +208,35 @@ def _project_asset(asset, *, user, registry):
             })
 
     identifiers = tuple(
-        {"namespace_key": item.namespace_key, "display_value": item.display_value}
+        {
+            **({"identifier_id": item.pk} if full else {}),
+            "namespace_key": item.namespace_key,
+            "display_value": item.display_value,
+        }
         for item in asset.external_identifiers.order_by(
             "namespace_key", "normalized_value"
         )
     )
     metadata = dict(asset.metadata)
-    if get_project_role(project=asset.project, user=user) is None:
-        profile = registry.resolve_exact_asset_profile(
-            asset.data_type_key,
-            asset.profile_key,
-            asset.schema_version,
-            asset.schema_digest,
-        )
+    if not full:
+        try:
+            profile = registry.resolve_exact_asset_profile(
+                asset.data_type_key,
+                asset.profile_key,
+                asset.schema_version,
+                asset.schema_digest,
+            )
+        except DataAssetRegistryError as exc:
+            raise DataAssetQueryError("Asset profile contract is unavailable") from exc
         metadata = {
             key: metadata[key]
             for key in profile.public_metadata_fields
             if key in metadata
         }
-    return {
+
+    result = {
         "asset_code": asset.asset_code,
         "name": asset.name,
-        "project_code": asset.project.project_code,
         "data_type_key": asset.data_type_key,
         "profile_key": asset.profile_key,
         "schema_version": asset.schema_version,
@@ -161,4 +249,19 @@ def _project_asset(asset, *, user, registry):
         "contexts": tuple(contexts),
         "relations": tuple(relations),
         "external_identifiers": identifiers,
+        "available_actions": available_data_asset_actions(asset=asset, user=user),
+        "content_digest": compute_core_audit_digest(asset_content_snapshot(asset)),
+        "created_at": asset.created_at,
+        "updated_at": asset.updated_at,
+        "published_at": asset.published_at,
     }
+    if full:
+        result["project_code"] = asset.project.project_code
+    return result
+
+
+def _validate_page(limit, offset):
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+        raise DataAssetQueryError("limit must be an integer between 1 and 200")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise DataAssetQueryError("offset must be a non-negative integer")

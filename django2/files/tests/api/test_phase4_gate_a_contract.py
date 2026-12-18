@@ -67,6 +67,10 @@ IMPLEMENTED_ENDPOINTS = {
     ("PATCH", "/gd/api/catalog/projects/{project_code}/members/{user_id}/"),
     ("DELETE", "/gd/api/catalog/projects/{project_code}/members/{user_id}/"),
     ("GET", "/gd/api/catalog/projects/{project_code}/audit-events/"),
+    ("GET", "/gd/api/catalog/assets/"),
+    ("GET", "/gd/api/catalog/assets/{asset_code}/"),
+    ("PATCH", "/gd/api/catalog/assets/{asset_code}/draft/"),
+    ("POST", "/gd/api/catalog/assets/{asset_code}/transitions/"),
 }
 
 
@@ -95,9 +99,9 @@ class Phase4GateAContractTests(SimpleTestCase):
         self.assertEqual(len(self.contract["endpoints"]), 31)
         self.assertEqual(actual, EXPECTED_ENDPOINTS)
 
-    def test_contract_tracks_only_the_implemented_first_batch(self):
+    def test_contract_tracks_the_implemented_gate_b_batches(self):
         self.assertEqual(
-            self.contract["status"], "gate-b-partial-session-registry-project"
+            self.contract["status"], "gate-b-partial-dataasset-core"
         )
         implemented = {
             (endpoint["method"], endpoint["path"])
@@ -115,7 +119,6 @@ class Phase4GateAContractTests(SimpleTestCase):
                 resolve(path)
 
         for path in (
-            "/gd/api/catalog/assets/",
             "/gd/api/catalog/contexts/",
         ):
             with self.subTest(path=path), self.assertRaises(Resolver404):
