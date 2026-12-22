@@ -34,13 +34,17 @@ class Phase4GateBFileJBrowseReviewApiTests(TestCase):
         users = get_user_model().objects
         self.owner = users.create_user(username="last-batch-owner")
         self.manager = users.create_user(username="last-batch-manager")
+        self.contributor = users.create_user(username="last-batch-contributor")
         self.viewer = users.create_user(username="last-batch-viewer")
+        self.inactive = users.create_user(username="last-batch-inactive", is_active=False)
         self.outsider = users.create_user(username="last-batch-outsider")
         self.project = Project.objects.create(project_code="LAST_BATCH")
         for user, role in (
             (self.owner, ProjectMembership.ROLE_OWNER),
             (self.manager, ProjectMembership.ROLE_MANAGER),
+            (self.contributor, ProjectMembership.ROLE_CONTRIBUTOR),
             (self.viewer, ProjectMembership.ROLE_VIEWER),
+            (self.inactive, ProjectMembership.ROLE_CONTRIBUTOR),
         ):
             ProjectMembership.objects.create(
                 project=self.project, user=user, role=role, created_by=self.owner,
@@ -159,6 +163,30 @@ class Phase4GateBFileJBrowseReviewApiTests(TestCase):
         url = f"{PREFIX}/assets/{self.reference.asset_code}/files/{self.fasta.file_code}/content/"
         self.assertEqual(self._client(self.owner).get(url).status_code, 404)
 
+    def test_contributor_and_inactive_member_file_and_jbrowse_access(self):
+        self.reference.visibility = DataAsset.VISIBILITY_INTERNAL
+        self.reference.save(update_fields=["visibility", "updated_at"])
+        file_url = f"{PREFIX}/assets/{self.reference.asset_code}/files/{self.fasta.file_code}/content/"
+        status_url = f"{PREFIX}/assets/{self.annotation.asset_code}/jbrowse/status/"
+        config_url = f"{PREFIX}/assets/{self.annotation.asset_code}/jbrowse/config/"
+
+        contributor = self._client(self.contributor)
+        inactive = self._client(self.inactive)
+        for method in (contributor.get, contributor.head):
+            self.assertEqual(method(file_url).status_code, 200)
+        for method in (inactive.get, inactive.head):
+            self.assertEqual(method(file_url).status_code, 404)
+        self.assertEqual(contributor.get(status_url).json()["status"], "ready")
+        self.assertIsNotNone(contributor.get(config_url).json()["config"])
+        self.assertEqual(
+            inactive.get(status_url).json(),
+            {"status": "asset_unavailable", "ready": False},
+        )
+        self.assertEqual(
+            inactive.get(config_url).json(),
+            {"status": "asset_unavailable", "config": None},
+        )
+
     def test_jbrowse_status_and_config_recheck_assets_and_files(self):
         status_url = f"{PREFIX}/assets/{self.annotation.asset_code}/jbrowse/status/"
         config_url = f"{PREFIX}/assets/{self.annotation.asset_code}/jbrowse/config/"
@@ -267,6 +295,8 @@ class Phase4GateBFileJBrowseReviewApiTests(TestCase):
             self.assertEqual(self._client(user).get(url, {"project_code": self.other_project.project_code}).status_code, 404)
         self.assertEqual(self._client().get(url).status_code, 401)
         self.assertEqual(self._client(self.viewer).get(url).status_code, 403)
+        self.assertEqual(self._client(self.contributor).get(url).status_code, 403)
+        self.assertEqual(self._client(self.inactive).get(url).status_code, 401)
         self.assertEqual(self._client(self.outsider).get(url, {"project_code": self.project.project_code}).status_code, 404)
         self.assertEqual(self._client(self.owner).get(url, {"status": "released"}).status_code, 400)
 

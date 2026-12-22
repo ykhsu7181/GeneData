@@ -57,10 +57,10 @@ supersedes: null
 | ADR-005 第三阶段 Gate E E1 交付状态与首次 G6 运行批准 | `docs/audits/GeneData_ADR005_阶段三GateE_E1交付状态与首次G6运行批准_20261204.md` | reference；历史首次运行批准记录；首次 G6 后续已按固定 commit 运行并通过独立证据评审 |
 | ADR-005 第三阶段首次 G6 运行独立评审与状态记录 | `docs/audits/GeneData_ADR005_阶段三首次G6运行独立评审与状态记录_20261204.md` | reference；CI #63 基于固定 commit `7bc6886` 成功，artifact 外层及内部校验、最小业务闭环、权限、幂等、旧表零访问和脱敏复核均通过；开发/生产未执行 migration，生产尚未部署 |
 | ADR-005 第三阶段总体收口评审 | `docs/audits/GeneData_ADR005_阶段三总体收口评审_20261204.md` | reference；Gate A、C1-C4、G5、G6 及本地回归满足阶段完成标准；开发与 CI 收口完成，开发和生产数据库未执行阶段三 migration，生产尚未部署 |
-| ADR-005 第四阶段正式 API 与前端实施 | `docs/architecture/GeneData_ADR005_第四阶段正式API与前端实施方案.md` | active；Gate A 已通过独立评审；Gate B 前三批已提交、推送并通过普通 CI，第四批 4 个端点在工作区本地实现并通过修复复评，机器契约 31/31；第四批尚未提交推送或运行远程 CI，Gate C、migration、开发/生产数据库和生产均未授权 |
+| ADR-005 第四阶段正式 API 与前端实施 | `docs/architecture/GeneData_ADR005_第四阶段正式API与前端实施方案.md` | active；Gate B 31 个端点的代码已提交推送，最后一批普通 CI #67 成功；总体权限补测与本地复评通过，增量测试和状态文档待提交、推送及 CI；Gate C、migration、开发/生产数据库和生产均未授权 |
 | ADR-005 第四阶段正式 API 与前端页面清单 | `docs/architecture/GeneData_ADR005_第四阶段正式API与前端页面清单.md` | active；Gate A 契约基线，不代表 API 或页面已经实现，不构成 Gate B/C 实施授权 |
-| ADR-005 第四阶段 Gate A 契约与实施矩阵 | `docs/architecture/GeneData_ADR005_第四阶段GateA契约与实施矩阵.md` | active；31 个端点、权限投影、并发、错误、唯一 service 去向和前端复用边界已固定；Gate B 前三批 27 个端点已提交推送并通过普通 CI，第四批 4 个端点本地修复复评通过、待独立交付；Gate C 未授权 |
-| ADR-005 第四阶段 Gate A 机器契约 | `docs/contracts/GeneData_catalog_api_v1.json` | active；状态为 `gate-b-all-endpoints-local`；31 个端点已在工作区本地实现，第四批 4 个已通过修复复评、尚未提交或运行远程 CI |
+| ADR-005 第四阶段 Gate A 契约与实施矩阵 | `docs/architecture/GeneData_ADR005_第四阶段GateA契约与实施矩阵.md` | active；31 个端点、权限投影、并发、错误、唯一 service 去向和前端复用边界已固定；四批代码已交付，普通 CI #67 成功；总体补测本地通过、增量交付待完成；Gate C 未授权 |
+| ADR-005 第四阶段 Gate A 机器契约 | `docs/contracts/GeneData_catalog_api_v1.json` | active；状态为 `gate-b-all-endpoints-implemented`，仅描述 31 个端点均已实现，不代表本次增量测试已通过远程 CI |
 | ADR-005 第四阶段 Gate A 独立交付评审 | `docs/audits/GeneData_ADR005_第四阶段GateA独立交付评审_20261208.md` | reference；Gate A 评审通过，后续 Gate B 已获独立批准；不构成 Gate C、migration、数据库或生产授权 |
 | ADR-005 第四阶段实施方案独立评审 | `docs/audits/GeneData_ADR005_第四阶段实施方案独立评审_20261204.md` | reference；修订后评审通过，建议并已获批仅进入 Gate A |
 | ADR-005 第四阶段方案与 Gate A 批准记录 | `docs/audits/GeneData_ADR005_第四阶段方案与GateA批准记录_20261208.md` | reference；2026-12-08 正式批准第四阶段方案，仅授权 Gate A；Gate B/C 需分别重新申请 |
@@ -73,6 +73,7 @@ supersedes: null
 | ADR-005 第四阶段 Gate B 第三批交付状态 | `docs/audits/GeneData_ADR005_第四阶段GateB第三批交付状态_20261222.md` | reference；commit `a2e9255` 已独立提交推送，普通 CI #66 / `50941453663` 成功；G5/G6 未运行，数据库 migration 和生产部署未执行 |
 | ADR-005 第四阶段 Gate B 第四批本地实施记录 | `docs/audits/GeneData_ADR005_第四阶段GateB第四批本地实施记录_20261222.md` | reference；最后 4 个端点本地实现、机器契约 31/31、隔离 MySQL 315 项回归通过；尚未独立交付评审、提交推送或远程 CI，代理和生产均未验收 |
 | ADR-005 第四阶段 Gate B 第四批修复复评 | `docs/audits/GeneData_ADR005_第四阶段GateB第四批修复复评_20261222.md` | reference；JBrowse 关联对象状态泄露已修复，本地复评通过；隔离 MySQL 316 项回归通过，尚未提交推送或运行远程 CI，代理和生产仍未验收 |
+| ADR-005 第四阶段 Gate B 总体补测复评与收口记录 | `docs/audits/GeneData_ADR005_第四阶段GateB总体补测复评与收口记录_20261222.md` | reference；总体权限缺口已补测，317 项本地回归通过（1 项既有 skip），本地复评收口通过；增量文件尚未提交推送或运行远程 CI，Gate C 未授权 |
 | ADR-005 第四阶段 Gate B 第二批交付状态 | `docs/audits/GeneData_ADR005_第四阶段GateB第二批交付状态_20261218.md` | reference；commit `1b06202` 已提交推送，普通 CI #65 / `50242257245` 成功；G5/G6 未运行；下一批为 Context/ExternalIdentifier，开发和生产业务数据库未执行 migration |
 | ADR-005 第三阶段 Gate C3 材料上下文与外部标识设计 | `docs/architecture/GeneData_ADR005_阶段三GateC3材料上下文与外部标识设计.md` | active；Registry/Profile 前置能力和通用 Namespace 资产 Profile 约束已获批准；不授权旧模型删除或生产操作 |
 | ADR-005 第三阶段 Gate C3 材料上下文与外部标识设计评审 | `docs/audits/GeneData_ADR005_阶段三GateC3材料上下文与外部标识设计评审_20261201.md` | reference；修订后技术评审通过，并记录实施前发现的 Namespace Profile 约束缺口及批准处置；C3 删除尚未批准 |

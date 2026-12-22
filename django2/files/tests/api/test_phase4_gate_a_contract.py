@@ -113,7 +113,7 @@ class Phase4GateAContractTests(SimpleTestCase):
 
     def test_contract_tracks_the_implemented_gate_b_batches(self):
         self.assertEqual(
-            self.contract["status"], "gate-b-all-endpoints-local"
+            self.contract["status"], "gate-b-all-endpoints-implemented"
         )
         implemented = {
             (endpoint["method"], endpoint["path"])

@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 前三批共 27 个端点已提交推送，第三批普通 CI #66 成功，详见[交付状态](../audits/GeneData_ADR005_第四阶段GateB第三批交付状态_20261222.md)；第四批文件/JBrowse/Review 共 4 个端点已在工作区本地实现并通过[修复复评](../audits/GeneData_ADR005_第四阶段GateB第四批修复复评_20261222.md)，尚未提交推送或运行远程 CI。机器契约当前为 31/31 个端点。本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 的 31 个端点已实现并提交推送；最后一批普通 CI #67 成功。总体权限补测与本地复评见[收口记录](../audits/GeneData_ADR005_第四阶段GateB总体补测复评与收口记录_20261222.md)；本次增量测试和状态文档尚未提交推送或运行远程 CI。本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -208,7 +208,7 @@ JBrowse 关联参考资产不存在、关系不明确或当前用户无权读取
 3. JSON 投影不包含禁止字段；
 4. draft PATCH 强制要求 `content_digest`；
 5. 摘要算法确定，内容变化必然改变摘要；
-6. 前三批 27 个端点与第四批文件内容、JBrowse 状态/配置、审核队列 4 个端点均标记为已实现并可解析；第四批目前仅为工作区本地状态；
+6. 四批共 31 个端点均标记为已实现并可解析；最后一批已提交推送并通过普通 CI，本次补测仍在工作区；
 7. `project_query_service` 与 `context_query_service` 均已实现，Gate B 不再存在计划新增的 query service 缺口。
 
 现有 `test_data_asset_access_service`、`test_data_asset_query_service`、`test_project_service`、`test_context_write_service` 和 `test_data_asset_concurrency` 继续作为 service 边界证据。Gate A 不重复这些业务测试。
@@ -217,4 +217,4 @@ JBrowse 关联参考资产不存在、关系不明确或当前用户无权读取
 
 ## 9. Gate A 完成与后续审批
 
-Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；前三批均已完成独立提交推送和普通 CI；第三批 Context/ExternalIdentifier 的本地验证与复评见[复评记录](../audits/GeneData_ADR005_第四阶段GateB第三批Context与外部编号修复复评_20261222.md)，提交与 CI 见[交付状态](../audits/GeneData_ADR005_第四阶段GateB第三批交付状态_20261222.md)。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。
+Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足。Gate B 四批 API 已提交推送，普通 CI #67 对最后一批代码基线成功；本次总体权限补测已通过本地复评，但增量测试尚未交付。这不代表前端页面、migration、数据库或生产部署已经完成。

@@ -1,6 +1,6 @@
 {
   "contract": "genedata-catalog-api-v1",
-  "status": "gate-b-all-endpoints-local",
+  "status": "gate-b-all-endpoints-implemented",
   "base_path": "/gd/api/catalog/",
   "authentication": "django-session",
   "csrf": "required-for-all-unsafe-methods-including-login",
