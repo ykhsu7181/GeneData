@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 前三批共 27 个端点已注册并提交推送；第三批 Context/ExternalIdentifier 经修复复评后，普通 CI #66 成功，详见[交付状态](../audits/GeneData_ADR005_第四阶段GateB第三批交付状态_20261222.md)；文件/JBrowse/Review 共 4 个端点仍未实现。第二批普通 CI #65 成功，详见[第二批交付状态](../audits/GeneData_ADR005_第四阶段GateB第二批交付状态_20261218.md)。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 前三批共 27 个端点已提交推送，第三批普通 CI #66 成功，详见[交付状态](../audits/GeneData_ADR005_第四阶段GateB第三批交付状态_20261222.md)；第四批文件/JBrowse/Review 共 4 个端点已在工作区本地实现并通过[修复复评](../audits/GeneData_ADR005_第四阶段GateB第四批修复复评_20261222.md)，尚未提交推送或运行远程 CI。机器契约当前为 31/31 个端点。本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -172,6 +172,14 @@ Context 目录必须有当前用户可访问的 `project_code`，匿名没有全
 
 文件内容请求同时绑定 `asset_code` 与 `file_code`，授权失败统一隐藏存在性。`HEAD` 与 `GET` 使用相同授权；Range、缓存和内部加速不得绕过授权。JBrowse `status` 只返回安全状态码；`config` 中所有数据 URI 必须指向受控交付端点。
 
+JBrowse 关联参考资产不存在、关系不明确或当前用户无权读取时，对外均返回 `asset_unavailable`；不得把 service 内部的关系或授权失败原因直接返回给客户端。已授权关联资产的文件就绪错误可返回固定允许清单中的安全状态码，未知错误同样折叠为 `asset_unavailable`。
+
+交付语义补充：Django 仅向可信反向代理发送 `X-Accel-Redirect` 内部头，由反向代理解析受保护路径并在最终客户端响应中移除该头；浏览器不得收到内部重定向地址或服务器路径。本地测试只证明 Django 授权与受控响应生成，不证明真实代理的 `HEAD`、Range/206、内部 location 与响应头过滤。后者必须在部署验收中单独验证。
+
+### 6.6 审核队列
+
+`GET /reviews/` 只查询当前用户为 owner 或 manager 的 Project，先完成授权限定，再进行 submitted/approved 状态、数据类型和项目筛选、计数及分页。`submitted_at` 取该资产最近一次 `asset_submitted` 不可变审计事件的 `created_at`；退回后重新提交则显示重新提交时间。缺少对应事件时为 `null`，不得用 `updated_at` 冒充，不新增数据库字段。审核详情及动作继续复用资产详情与生命周期接口。
+
 ## 7. 前端复用矩阵
 
 | 目标 | 复用现有实现 | Gate C 唯一新增位置 | Gate A 决定 |
@@ -200,7 +208,7 @@ Context 目录必须有当前用户可访问的 `project_code`，匿名没有全
 3. JSON 投影不包含禁止字段；
 4. draft PATCH 强制要求 `content_digest`；
 5. 摘要算法确定，内容变化必然改变摘要；
-6. 前两批 19 个端点及第三批 8 个 Context/ExternalIdentifier 端点标记为已实现并可解析；剩余文件内容、JBrowse 状态/配置、审核队列共 4 个端点仍不可解析；
+6. 前三批 27 个端点与第四批文件内容、JBrowse 状态/配置、审核队列 4 个端点均标记为已实现并可解析；第四批目前仅为工作区本地状态；
 7. `project_query_service` 与 `context_query_service` 均已实现，Gate B 不再存在计划新增的 query service 缺口。
 
 现有 `test_data_asset_access_service`、`test_data_asset_query_service`、`test_project_service`、`test_context_write_service` 和 `test_data_asset_concurrency` 继续作为 service 边界证据。Gate A 不重复这些业务测试。

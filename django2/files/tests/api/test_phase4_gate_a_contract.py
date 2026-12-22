@@ -52,6 +52,10 @@ EXPECTED_ENDPOINTS = {
 }
 
 IMPLEMENTED_ENDPOINTS = {
+    ("GET,HEAD", "/gd/api/catalog/assets/{asset_code}/files/{file_code}/content/"),
+    ("GET", "/gd/api/catalog/assets/{asset_code}/jbrowse/status/"),
+    ("GET", "/gd/api/catalog/assets/{asset_code}/jbrowse/config/"),
+    ("GET", "/gd/api/catalog/reviews/"),
     ("POST", "/gd/api/catalog/assets/{asset_code}/external-identifiers/"),
     ("DELETE", "/gd/api/catalog/assets/{asset_code}/external-identifiers/{identifier_id}/"),
     ("GET", "/gd/api/catalog/contexts/"),
@@ -109,7 +113,7 @@ class Phase4GateAContractTests(SimpleTestCase):
 
     def test_contract_tracks_the_implemented_gate_b_batches(self):
         self.assertEqual(
-            self.contract["status"], "gate-b-partial-context-identifiers"
+            self.contract["status"], "gate-b-all-endpoints-local"
         )
         implemented = {
             (endpoint["method"], endpoint["path"])

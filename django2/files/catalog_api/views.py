@@ -39,6 +39,7 @@ from files.catalog_api.serializers import (
     ProjectMemberRoleSerializer,
     ProjectMembershipOutputSerializer,
     ProjectOutputSerializer,
+    ReviewQueueFilterSerializer,
     SessionLoginSerializer,
     project_context_profile,
     project_namespace,
@@ -47,6 +48,12 @@ from files.catalog_api.serializers import (
     user_by_exact_username,
 )
 from files.models import ProjectMembership
+from files.services.data_asset_access_service import (
+    build_data_asset_file_response, resolve_file_code_content_access,
+)
+from files.services.jbrowse_asset_config_service import (
+    get_jbrowse_asset_config, get_jbrowse_asset_status,
+)
 from files.services.context_query_service import (
     ContextQueryError, ContextQueryNotFound, available_context_actions,
     get_context_detail, get_visible_context, query_contexts,
@@ -66,10 +73,12 @@ from files.services.core_content_snapshot import asset_content_snapshot
 from files.services.data_asset_query_service import (
     DataAssetQueryError,
     DataAssetQueryNotFound,
+    DataAssetReviewPermissionDenied,
     available_data_asset_actions,
     get_data_asset_detail,
     get_visible_data_asset,
     query_data_assets,
+    query_review_assets,
 )
 from files.services.data_asset_registry_service import load_data_asset_registry
 from files.services.data_asset_service import (
@@ -271,6 +280,63 @@ class DataAssetDetailView(CatalogAPIView):
         except DataAssetQueryError as exc:
             return data_asset_query_error(exc)
         return Response(detail)
+
+
+class DataAssetFileContentView(CatalogAPIView):
+    def get(self, request, asset_code, file_code):
+        decision, data_file = resolve_file_code_content_access(
+            file_code, user=request.user, asset_code=asset_code,
+        )
+        if not decision.allowed or data_file is None:
+            return not_found()
+        decision, response = build_data_asset_file_response(
+            decision.membership.asset, data_file, user=request.user,
+        )
+        if not decision.allowed or response is None:
+            return not_found()
+        return response
+
+    def head(self, request, asset_code, file_code):
+        # The same service gates GET and HEAD; proxy Range handling is a
+        # separate deployment acceptance check.
+        return self.get(request, asset_code, file_code)
+
+
+class DataAssetJBrowseStatusView(CatalogAPIView):
+    def get(self, request, asset_code):
+        try:
+            asset = get_visible_data_asset(asset_code=asset_code, user=request.user)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        browse_status = get_jbrowse_asset_status(asset, user=request.user)
+        return Response(_public_jbrowse_status(browse_status))
+
+
+class DataAssetJBrowseConfigView(CatalogAPIView):
+    def get(self, request, asset_code):
+        try:
+            asset = get_visible_data_asset(asset_code=asset_code, user=request.user)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        config, browse_status = get_jbrowse_asset_config(asset, user=request.user)
+        public_status = _public_jbrowse_status(browse_status)
+        return Response({"status": public_status["status"], "config": config})
+
+
+class ReviewQueueView(CatalogAuthenticatedAPIView):
+    def get(self, request):
+        require_authenticated(request)
+        query = ReviewQueueFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_review_assets(user=request.user, **query.validated_data)
+        except DataAssetQueryError as exc:
+            return data_asset_query_error(exc)
+        return Response({
+            "items": page.items, "total": page.total,
+            "limit": page.limit, "offset": page.offset,
+        })
 
 
 class DataAssetDraftUpdateView(CatalogAuthenticatedAPIView):
@@ -723,7 +789,37 @@ def project_query_error(exc):
 def data_asset_query_error(exc):
     if isinstance(exc, DataAssetQueryNotFound):
         return not_found()
+    if isinstance(exc, DataAssetReviewPermissionDenied):
+        return permission_denied()
     return validation_error({"query": ["Invalid query parameters."]})
+
+
+_PUBLIC_JBROWSE_STATUS_CODES = frozenset({
+    "ready",
+    "annotation_gff_missing",
+    "genome_fasta_missing",
+    "fasta_index_missing",
+    "tabix_index_missing",
+    "file_not_current",
+    "file_not_available",
+    "file_checksum_unverified",
+    "file_missing",
+    "fasta_index_stale",
+    "tabix_index_stale",
+    "annotation_gff_not_bgzip",
+    "tabix_index_invalid",
+    "reference_invalid",
+    "fasta_fai_mismatch",
+    "fasta_fai_length_mismatch",
+})
+
+
+def _public_jbrowse_status(browse_status):
+    # Only expose file-readiness reasons reached after both assets are
+    # authorized. Unknown and relation/target failures remain indistinguishable.
+    if browse_status.get("status") in _PUBLIC_JBROWSE_STATUS_CODES:
+        return browse_status
+    return {"status": "asset_unavailable", "ready": False}
 
 
 def data_asset_service_error(exc):

@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 
-from files.models import AssetFileMembership, DataAsset
+from files.models import AssetFileMembership, CoreAuditEvent, DataAsset, Project, ProjectMembership
 from files.services.core_audit_service import compute_core_audit_digest
 from files.services.core_content_snapshot import asset_content_snapshot
 from files.services.data_asset_access_service import (
@@ -31,6 +31,10 @@ class DataAssetQueryError(ValueError):
 
 
 class DataAssetQueryNotFound(DataAssetQueryError):
+    pass
+
+
+class DataAssetReviewPermissionDenied(DataAssetQueryError):
     pass
 
 
@@ -99,6 +103,68 @@ def query_data_assets(
         limit=limit,
         offset=offset,
     )
+
+
+def query_review_assets(
+    *, user, project_code="", status="", data_type_key="", limit=50, offset=0,
+):
+    """Read only the current review queue of Projects this user can review."""
+    _validate_page(limit, offset)
+    if status not in {"", DataAsset.STATUS_SUBMITTED, DataAsset.STATUS_APPROVED}:
+        raise DataAssetQueryError("Invalid review status")
+    user_id = _active_review_user_id(user)
+    if user_id is None:
+        raise DataAssetReviewPermissionDenied("Reviewer role is required")
+    project_ids = ProjectMembership.objects.filter(
+        user_id=user_id,
+        role__in=(ProjectMembership.ROLE_OWNER, ProjectMembership.ROLE_MANAGER),
+    ).values_list("project_id", flat=True)
+    if project_code and not Project.objects.filter(
+        pk__in=project_ids, project_code=project_code,
+    ).exists():
+        # A filtered Project outside the reviewer's scope is indistinguishable
+        # from a Project that does not exist.
+        raise DataAssetQueryNotFound("Review Project is unavailable")
+    if not project_ids.exists():
+        raise DataAssetReviewPermissionDenied("Reviewer role is required")
+
+    submitted_event = CoreAuditEvent.objects.filter(
+        asset_id=OuterRef("pk"), project_id=OuterRef("project_id"),
+        event_type="asset_submitted",
+    ).order_by("-created_at", "-pk").values("created_at")[:1]
+    queryset = DataAsset.objects.filter(
+        project_id__in=project_ids,
+        status__in=(DataAsset.STATUS_SUBMITTED, DataAsset.STATUS_APPROVED),
+    )
+    if project_code:
+        queryset = queryset.filter(project__project_code=project_code)
+    if status:
+        queryset = queryset.filter(status=status)
+    if data_type_key:
+        queryset = queryset.filter(data_type_key=data_type_key)
+    queryset = queryset.annotate(submitted_at=Subquery(submitted_event)).order_by(
+        "-submitted_at", "asset_code"
+    )
+    total = queryset.count()
+    items = tuple({
+        "asset_code": asset.asset_code,
+        "name": asset.name,
+        "project_code": asset.project.project_code,
+        "data_type_key": asset.data_type_key,
+        "profile_key": asset.profile_key,
+        "status": asset.status,
+        "submitted_at": asset.submitted_at,
+        "updated_at": asset.updated_at,
+    } for asset in queryset.select_related("project")[offset:offset + limit])
+    return DataAssetQueryPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def _active_review_user_id(user):
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    if not getattr(user, "is_active", False):
+        return None
+    return getattr(user, "pk", None)
 
 
 def get_data_asset_detail(*, asset_code, user=None, registry=None):

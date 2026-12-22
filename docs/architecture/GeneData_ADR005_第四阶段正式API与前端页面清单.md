@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第四阶段正式 API 与前端页面清单
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-22
 supersedes: null
 ---
 
@@ -77,7 +77,7 @@ Project 详情可展示名称、描述及受控导入已有的 BioProject 等外
 | `POST /gd/api/catalog/assets/{asset_code}/transitions/` | 首发 | 按生命周期角色 | body 中 action 仅允许 submit/return/approve/withdraw_approval/release/archive；按规则要求 reason |
 | `POST /gd/api/catalog/assets/{asset_code}/external-identifiers/` | 首发 | 有编辑权限者 | 调用 ExternalIdentifier service；目标固定为该资产 |
 | `DELETE /gd/api/catalog/assets/{asset_code}/external-identifiers/{identifier_id}/` | 首发 | 有编辑权限者 | 受生命周期、权限和审计约束，不允许直接 ORM 删除 |
-| `GET /gd/api/catalog/assets/{asset_code}/files/{file_code}/content/` | 首发 | 有文件读取权限者 | `GET/HEAD` 受控交付；逐节点授权，不返回路径 |
+| `GET /gd/api/catalog/assets/{asset_code}/files/{file_code}/content/` | 首发 | 有文件读取权限者 | `GET/HEAD` 受控交付；逐节点授权；内部重定向头仅供可信代理使用，最终客户端不收到内部地址或服务器路径 |
 | `GET /gd/api/catalog/assets/{asset_code}/jbrowse/status/` | 首发 | 有资产读取权限者 | 返回是否可进入、阻断原因的安全代码和必要版本信息 |
 | `GET /gd/api/catalog/assets/{asset_code}/jbrowse/config/` | 首发 | 有资产读取权限者 | 复用 DataAsset JBrowse service；配置中的文件 URI 只能指向受控交付入口 |
 
@@ -101,6 +101,8 @@ Project 详情可展示名称、描述及受控导入已有的 BioProject 等外
 | 方法与路径 | 状态 | 调用者 | 用途与边界 |
 | --- | --- | --- | --- |
 | `GET /gd/api/catalog/reviews/` | 首发 | owner/manager | 返回其可审核 Project 中 submitted/approved 资产；支持 project/status/type 和分页 |
+
+`submitted_at` 来自资产最近一次 `asset_submitted` 审计事件；重新提交时更新为新一次提交时间，无对应事件时为 `null`，不以 `updated_at` 替代，也不新增字段。
 
 审核详情复用 DataAsset 详情，审核动作复用 transition API，不创建平行 review serializer、service 或资产页面。
 

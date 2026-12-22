@@ -1,6 +1,6 @@
 {
   "contract": "genedata-catalog-api-v1",
-  "status": "gate-b-partial-context-identifiers",
+  "status": "gate-b-all-endpoints-local",
   "base_path": "/gd/api/catalog/",
   "authentication": "django-session",
   "csrf": "required-for-all-unsafe-methods-including-login",
@@ -268,7 +268,7 @@
       "service_status": "existing",
       "request_fields": ["asset_code", "file_code", "range"],
       "response_fields": [],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET",
@@ -279,7 +279,7 @@
       "service_status": "existing",
       "request_fields": ["asset_code"],
       "response_fields": ["status", "ready", "annotation_asset_code", "reference_asset_code", "default_location"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET",
@@ -290,7 +290,7 @@
       "service_status": "existing",
       "request_fields": ["asset_code"],
       "response_fields": ["config", "status"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET",
@@ -367,7 +367,7 @@
       "service_status": "extend_existing",
       "request_fields": ["project_code", "status", "data_type_key", "limit", "offset"],
       "response_fields": ["items", "total", "limit", "offset", "asset_code", "name", "project_code", "data_type_key", "profile_key", "status", "submitted_at", "updated_at"],
-      "implemented": false
+      "implemented": true
     }
   ]
 }

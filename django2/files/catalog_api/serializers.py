@@ -61,6 +61,18 @@ class DataAssetListFilterSerializer(StrictInputSerializer):
         return attrs
 
 
+class ReviewQueueFilterSerializer(StrictInputSerializer):
+    project_code = serializers.CharField(required=False, default="", max_length=100)
+    status = serializers.ChoiceField(required=False, default="", choices=(
+        ("", "All"),
+        (DataAsset.STATUS_SUBMITTED, "Submitted"),
+        (DataAsset.STATUS_APPROVED, "Approved"),
+    ))
+    data_type_key = serializers.CharField(required=False, default="", max_length=100)
+    limit = serializers.IntegerField(required=False, default=50, min_value=1, max_value=200)
+    offset = serializers.IntegerField(required=False, default=0, min_value=0)
+
+
 class DataAssetContextLinkInputSerializer(StrictInputSerializer):
     context_code = serializers.CharField(max_length=100)
     relation_type = serializers.CharField(max_length=100)
