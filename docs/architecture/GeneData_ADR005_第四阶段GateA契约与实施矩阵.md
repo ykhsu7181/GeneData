@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 的 31 个端点已实现并提交推送；最后一批普通 CI #67 成功。总体权限补测与本地复评见[收口记录](../audits/GeneData_ADR005_第四阶段GateB总体补测复评与收口记录_20261222.md)；本次增量测试和状态文档尚未提交推送或运行远程 CI。本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 的 31 个端点已实现并提交推送；最后一批普通 CI #67 成功。总体权限补测与本地复评见[收口记录](../audits/GeneData_ADR005_第四阶段GateB总体补测复评与收口记录_20261222.md)；增量测试与治理文档由 commit `37c5815db435e18fffa16b33d08438d6d6d43511` 独立提交推送，普通 CI #68 成功，见[交付状态](../audits/GeneData_ADR005_第四阶段GateB总体增量交付与CI状态_20261222.md)。本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -217,4 +217,4 @@ JBrowse 关联参考资产不存在、关系不明确或当前用户无权读取
 
 ## 9. Gate A 完成与后续审批
 
-Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足。Gate B 四批 API 已提交推送，普通 CI #67 对最后一批代码基线成功；本次总体权限补测已通过本地复评，但增量测试尚未交付。这不代表前端页面、migration、数据库或生产部署已经完成。
+Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足。Gate B 四批 API 及总体权限补测已分别提交推送，普通 CI #67、#68 均成功，Gate B 开发与普通 CI 已收口。这不代表前端页面、migration、数据库或生产部署已经完成。
