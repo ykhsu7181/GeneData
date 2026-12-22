@@ -1,6 +1,6 @@
 {
   "contract": "genedata-catalog-api-v1",
-  "status": "gate-b-partial-dataasset-core",
+  "status": "gate-b-partial-context-identifiers",
   "base_path": "/gd/api/catalog/",
   "authentication": "django-session",
   "csrf": "required-for-all-unsafe-methods-including-login",
@@ -246,7 +246,7 @@
       "service_status": "existing",
       "request_fields": ["asset_code", "namespace_key", "value"],
       "response_fields": ["identifier_id", "namespace_key", "display_value", "resolver_url", "created_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "DELETE",
@@ -257,7 +257,7 @@
       "service_status": "existing",
       "request_fields": ["asset_code", "identifier_id"],
       "response_fields": [],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET,HEAD",
@@ -298,10 +298,10 @@
       "audience": "project-member",
       "csrf": false,
       "service": "files.services.context_query_service.query_contexts",
-      "service_status": "gate_b_new",
+      "service_status": "existing",
       "request_fields": ["project_code", "context_type_key", "profile_key", "status", "context_code", "limit", "offset"],
       "response_fields": ["items", "total", "limit", "offset", "context_code", "name", "project_code", "context_type_key", "profile_key", "status", "description", "updated_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET",
@@ -309,10 +309,10 @@
       "audience": "project-member",
       "csrf": false,
       "service": "files.services.context_query_service.get_context_detail",
-      "service_status": "gate_b_new",
+      "service_status": "existing",
       "request_fields": ["context_code"],
       "response_fields": ["context_code", "name", "project_code", "context_type_key", "profile_key", "schema_version", "status", "description", "metadata", "relations", "external_identifiers", "available_actions", "content_digest", "created_at", "updated_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "PATCH",
@@ -323,7 +323,7 @@
       "service_status": "extend_existing",
       "request_fields": ["context_code", "content_digest", "name", "description", "metadata", "relations"],
       "response_fields": ["context_code", "status", "content_digest", "updated_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "POST",
@@ -334,7 +334,7 @@
       "service_status": "existing",
       "request_fields": ["context_code", "action", "reason"],
       "response_fields": ["context_code", "status", "available_actions", "updated_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "POST",
@@ -345,7 +345,7 @@
       "service_status": "existing",
       "request_fields": ["context_code", "namespace_key", "value"],
       "response_fields": ["identifier_id", "namespace_key", "display_value", "resolver_url", "created_at"],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "DELETE",
@@ -356,7 +356,7 @@
       "service_status": "existing",
       "request_fields": ["context_code", "identifier_id"],
       "response_fields": [],
-      "implemented": false
+      "implemented": true
     },
     {
       "method": "GET",

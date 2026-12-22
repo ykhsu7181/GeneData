@@ -4,15 +4,24 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import close_old_connections, transaction
 from django.test import TransactionTestCase, skipUnlessDBFeature
+from rest_framework.test import APIClient
 
+import files.catalog_api.views as catalog_views_module
+import files.services.context_query_service as context_query_service_module
 import files.services.data_asset_service as data_asset_service_module
 import files.services.context_service as context_service_module
 from files.models import ContextEntity, DataAsset, DataAssetRelation, ExternalIdentifier
 from files.services.context_service import (
+    ContextContentConflict,
     ContextConflictError,
+    ContextRelationCodeInput,
     create_context,
+    create_context_relation,
     transition_context,
+    update_context_draft,
 )
+from files.services.core_audit_service import compute_core_audit_digest
+from files.services.core_content_snapshot import context_content_snapshot
 from files.services.data_asset_service import (
     AssetContextInput,
     AssetFileInput,
@@ -143,6 +152,199 @@ class DataAssetConcurrencyTests(TransactionTestCase):
         self.assertFalse(holder.is_alive())
         self.assertFalse(contender.is_alive())
         return outcomes
+
+    def test_context_stale_digest_is_checked_after_waiting_for_project_lock(self):
+        context = create_context(
+            context_code="DIGEST_LOCK", project=self.project, actor=self.owner,
+            context_type_key="sample", profile_key="basic_sample",
+        )
+        digest = compute_core_audit_digest(context_content_snapshot(context))
+
+        def update(name):
+            update_context_draft(
+                context=ContextEntity.objects.get(pk=context.pk),
+                actor=get_user_model().objects.get(pk=self.owner.pk),
+                expected_content_digest=digest, name=name,
+            )
+
+        outcomes = self.run_with_project_lock_contention(
+            lambda: update("first"), lambda: update("stale"),
+        )
+        self.assertEqual(outcomes.count("ok"), 1)
+        self.assertEqual(sum(isinstance(item, ContextContentConflict) for item in outcomes), 1)
+        context.refresh_from_db()
+        self.assertEqual(context.name, "first")
+
+    def test_context_detail_keeps_relations_and_digest_at_one_version(self):
+        source = create_context(
+            context_code="DETAIL_LOCK", project=self.project, actor=self.owner,
+            context_type_key="sample", profile_key="basic_sample",
+        )
+        first = create_context(
+            context_code="DETAIL_FIRST", project=self.project, actor=self.owner,
+            context_type_key="subject", profile_key="basic_subject",
+        )
+        second = create_context(
+            context_code="DETAIL_SECOND", project=self.project, actor=self.owner,
+            context_type_key="subject", profile_key="basic_subject",
+        )
+        create_context_relation(
+            source_context=source, target_context=first,
+            relation_type="collected_from", actor=self.owner,
+        )
+        original_digest = compute_core_audit_digest(context_content_snapshot(source))
+        reader_paused = threading.Event()
+        release_reader = threading.Event()
+        writer_attempted = threading.Event()
+        results = {}
+        original_snapshot = context_query_service_module.context_content_snapshot
+        original_lock = context_service_module.lock_project_for_core_write
+
+        def pause_before_digest(context):
+            reader_paused.set()
+            if not release_reader.wait(timeout=10):
+                raise AssertionError("Timed out waiting to finish Context detail.")
+            return original_snapshot(context)
+
+        def observe_writer_lock(project_id):
+            writer_attempted.set()
+            return original_lock(project_id)
+
+        def read_detail():
+            close_old_connections()
+            try:
+                with patch.object(context_query_service_module, "context_content_snapshot",
+                                  side_effect=pause_before_digest):
+                    results["detail"] = context_query_service_module.get_context_detail(
+                        context_code=source.context_code,
+                        user=get_user_model().objects.get(pk=self.owner.pk),
+                    )
+            except Exception as exc:
+                results["read_error"] = exc
+            finally:
+                close_old_connections()
+
+        def update_relation():
+            close_old_connections()
+            try:
+                with patch.object(context_service_module, "lock_project_for_core_write",
+                                  side_effect=observe_writer_lock):
+                    update_context_draft(
+                        context=ContextEntity.objects.get(pk=source.pk),
+                        actor=get_user_model().objects.get(pk=self.owner.pk),
+                        expected_content_digest=original_digest,
+                        relations=[ContextRelationCodeInput(second.context_code, "collected_from")],
+                    )
+            except Exception as exc:
+                results["write_error"] = exc
+            finally:
+                close_old_connections()
+
+        reader = threading.Thread(target=read_detail)
+        writer = threading.Thread(target=update_relation)
+        reader.start()
+        try:
+            self.assertTrue(reader_paused.wait(timeout=10))
+            writer.start()
+            self.assertTrue(writer_attempted.wait(timeout=10))
+            self.assertTrue(writer.is_alive())
+        finally:
+            release_reader.set()
+        reader.join(timeout=20)
+        writer.join(timeout=20)
+        self.assertFalse(reader.is_alive())
+        self.assertFalse(writer.is_alive())
+        self.assertNotIn("read_error", results)
+        self.assertNotIn("write_error", results)
+        detail = results["detail"]
+        self.assertEqual(detail["relations"][0]["target_context_code"], first.context_code)
+        self.assertEqual(detail["content_digest"], original_digest)
+        with self.assertRaises(ContextContentConflict):
+            update_context_draft(
+                context=source, actor=self.owner,
+                expected_content_digest=detail["content_digest"],
+                relations=[ContextRelationCodeInput(first.context_code, "collected_from")],
+            )
+        self.assertEqual(source.outgoing_context_relations.get().target_context_id, second.pk)
+
+    def test_context_patch_response_keeps_its_own_digest_after_later_write(self):
+        source = create_context(
+            context_code="RESPONSE_LOCK", project=self.project, actor=self.owner,
+            context_type_key="sample", profile_key="basic_sample",
+        )
+        first = create_context(
+            context_code="RESPONSE_FIRST", project=self.project, actor=self.owner,
+            context_type_key="subject", profile_key="basic_subject",
+        )
+        second = create_context(
+            context_code="RESPONSE_SECOND", project=self.project, actor=self.owner,
+            context_type_key="subject", profile_key="basic_subject",
+        )
+        create_context_relation(
+            source_context=source, target_context=first,
+            relation_type="collected_from", actor=self.owner,
+        )
+        digest = compute_core_audit_digest(context_content_snapshot(source))
+        service_done = threading.Event()
+        writer_done = threading.Event()
+        results = {}
+        original_update = catalog_views_module.update_context_draft
+
+        def write_after_service():
+            close_old_connections()
+            try:
+                if not service_done.wait(timeout=10):
+                    raise AssertionError("Timed out waiting for the first Context update.")
+                update_context_draft(
+                    context=ContextEntity.objects.get(pk=source.pk),
+                    actor=get_user_model().objects.get(pk=self.owner.pk),
+                    relations=[ContextRelationCodeInput(second.context_code, "collected_from")],
+                )
+            except Exception as exc:
+                results["write_error"] = exc
+            finally:
+                writer_done.set()
+                close_old_connections()
+
+        def pause_after_service(**kwargs):
+            result = original_update(**kwargs)
+            service_done.set()
+            if not writer_done.wait(timeout=10):
+                raise AssertionError("Timed out waiting for the later Context update.")
+            return result
+
+        writer = threading.Thread(target=write_after_service)
+        writer.start()
+        client = APIClient()
+        client.force_login(self.owner)
+        url = f"/gd/api/catalog/contexts/{source.context_code}/draft/"
+        try:
+            with patch.object(catalog_views_module, "update_context_draft",
+                              side_effect=pause_after_service):
+                response = client.patch(url, {
+                    "content_digest": digest, "name": "first edit",
+                }, format="json")
+        finally:
+            service_done.set()
+        writer.join(timeout=20)
+        self.assertFalse(writer.is_alive())
+        self.assertNotIn("write_error", results)
+        self.assertEqual(response.status_code, 200)
+        first_response_digest = response.json()["content_digest"]
+        self.assertNotEqual(
+            first_response_digest,
+            compute_core_audit_digest(context_content_snapshot(source)),
+        )
+        stale = client.patch(url, {
+            "content_digest": first_response_digest,
+            "relations": [{
+                "target_context_code": first.context_code,
+                "relation_type": "collected_from",
+            }],
+        }, format="json")
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.json()["error"]["code"], "content_conflict")
+        self.assertEqual(source.outgoing_context_relations.get().target_context_id, second.pk)
 
     def create_reference(self, code):
         return create_data_asset(

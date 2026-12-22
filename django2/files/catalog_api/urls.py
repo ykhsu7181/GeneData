@@ -3,6 +3,12 @@ from django.urls import path
 from files.catalog_api.views import (
     AssetProfileRegistryView,
     ContextProfileRegistryView,
+    ContextListView,
+    ContextDetailView,
+    ContextDraftUpdateView,
+    ContextTransitionView,
+    ContextExternalIdentifierView,
+    AssetExternalIdentifierView,
     DataAssetDetailView,
     DataAssetDraftUpdateView,
     DataAssetListView,
@@ -47,6 +53,30 @@ urlpatterns = [
         name="relation-list",
     ),
     path("assets/", DataAssetListView.as_view(), name="asset-list"),
+    path("contexts/", ContextListView.as_view(), name="context-list"),
+    path("contexts/<str:context_code>/", ContextDetailView.as_view(), name="context-detail"),
+    path("contexts/<str:context_code>/draft/", ContextDraftUpdateView.as_view(), name="context-draft-update"),
+    path("contexts/<str:context_code>/transitions/", ContextTransitionView.as_view(), name="context-transition"),
+    path(
+        "contexts/<str:context_code>/external-identifiers/",
+        ContextExternalIdentifierView.as_view(http_method_names=["post", "options"]),
+        name="context-identifier-create",
+    ),
+    path(
+        "contexts/<str:context_code>/external-identifiers/<int:identifier_id>/",
+        ContextExternalIdentifierView.as_view(http_method_names=["delete", "options"]),
+        name="context-identifier-delete",
+    ),
+    path(
+        "assets/<str:asset_code>/external-identifiers/",
+        AssetExternalIdentifierView.as_view(http_method_names=["post", "options"]),
+        name="asset-identifier-create",
+    ),
+    path(
+        "assets/<str:asset_code>/external-identifiers/<int:identifier_id>/",
+        AssetExternalIdentifierView.as_view(http_method_names=["delete", "options"]),
+        name="asset-identifier-delete",
+    ),
     path(
         "assets/<str:asset_code>/",
         DataAssetDetailView.as_view(),

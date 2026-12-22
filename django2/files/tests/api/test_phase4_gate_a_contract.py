@@ -52,6 +52,14 @@ EXPECTED_ENDPOINTS = {
 }
 
 IMPLEMENTED_ENDPOINTS = {
+    ("POST", "/gd/api/catalog/assets/{asset_code}/external-identifiers/"),
+    ("DELETE", "/gd/api/catalog/assets/{asset_code}/external-identifiers/{identifier_id}/"),
+    ("GET", "/gd/api/catalog/contexts/"),
+    ("GET", "/gd/api/catalog/contexts/{context_code}/"),
+    ("PATCH", "/gd/api/catalog/contexts/{context_code}/draft/"),
+    ("POST", "/gd/api/catalog/contexts/{context_code}/transitions/"),
+    ("POST", "/gd/api/catalog/contexts/{context_code}/external-identifiers/"),
+    ("DELETE", "/gd/api/catalog/contexts/{context_code}/external-identifiers/{identifier_id}/"),
     ("GET", "/gd/api/catalog/session/"),
     ("POST", "/gd/api/catalog/session/login/"),
     ("POST", "/gd/api/catalog/session/logout/"),
@@ -101,7 +109,7 @@ class Phase4GateAContractTests(SimpleTestCase):
 
     def test_contract_tracks_the_implemented_gate_b_batches(self):
         self.assertEqual(
-            self.contract["status"], "gate-b-partial-dataasset-core"
+            self.contract["status"], "gate-b-partial-context-identifiers"
         )
         implemented = {
             (endpoint["method"], endpoint["path"])
@@ -110,19 +118,19 @@ class Phase4GateAContractTests(SimpleTestCase):
         }
         self.assertEqual(implemented, IMPLEMENTED_ENDPOINTS)
 
-        for path in (
-            "/gd/api/catalog/session/",
-            "/gd/api/catalog/registry/asset-profiles/",
-            "/gd/api/catalog/projects/",
-        ):
+        for endpoint in self.contract["endpoints"]:
+            path = endpoint["path"].format(
+                project_code="PROJECT", asset_code="ASSET", context_code="CONTEXT",
+                file_code="FILE", user_id=1, identifier_id=1,
+            )
             with self.subTest(path=path):
-                resolve(path)
-
-        for path in (
-            "/gd/api/catalog/contexts/",
-        ):
-            with self.subTest(path=path), self.assertRaises(Resolver404):
-                resolve(path)
+                if endpoint["implemented"]:
+                    match = resolve(path)
+                    for method in endpoint["method"].split(","):
+                        self.assertTrue(hasattr(match.func.view_class, method.lower()))
+                else:
+                    with self.assertRaises(Resolver404):
+                        resolve(path)
 
     def test_unsafe_methods_require_csrf_and_a_service_boundary(self):
         allowed_service_states = {
@@ -193,7 +201,7 @@ class Phase4GateAContractTests(SimpleTestCase):
             self.assertIn("content_digest", endpoint["request_fields"])
             self.assertIn("content_digest", endpoint["response_fields"])
 
-    def test_only_remaining_context_query_service_gap_is_planned(self):
+    def test_no_unimplemented_new_query_service_gap_remains(self):
         planned = {
             endpoint["service"].rsplit(".", 1)[0]
             for endpoint in self.contract["endpoints"]
@@ -201,7 +209,7 @@ class Phase4GateAContractTests(SimpleTestCase):
         }
         self.assertEqual(
             planned,
-            {"files.services.context_query_service"},
+            set(),
         )
 
     def test_all_services_marked_existing_are_importable(self):

@@ -1,12 +1,16 @@
 """ADR-005 write boundary for ContextEntity and context relations."""
 
+import hmac
+from dataclasses import dataclass
+
 from django.db import IntegrityError, transaction
 
 from files.models import ContextEntity, ContextRelation, DataAsset
 from files.services.core_content_snapshot import context_content_snapshot
-from files.services.core_audit_service import append_core_audit_event
+from files.services.core_audit_service import append_core_audit_event, compute_core_audit_digest
 from files.services.data_asset_lifecycle_policy import (
     LifecyclePolicyError,
+    LifecycleStateConflict,
     resolve_context_transition,
 )
 from files.services.data_asset_registry_service import (
@@ -26,6 +30,22 @@ class ContextPermissionDenied(ContextServiceError):
 
 class ContextConflictError(ContextServiceError):
     pass
+
+
+class ContextContentConflict(ContextConflictError):
+    pass
+
+
+@dataclass(frozen=True)
+class ContextRelationCodeInput:
+    target_context_code: str
+    relation_type: str
+
+
+@dataclass(frozen=True)
+class ContextDraftUpdateResult:
+    context: ContextEntity
+    content_digest: str
 
 
 def create_context(
@@ -77,6 +97,7 @@ def create_context(
 def update_context_draft(
     *, context, actor, metadata=None, name=None, description=None,
     context_type_key=None, profile_key=None, registry=None,
+    expected_content_digest=None, relations=None,
 ):
     registry = registry or load_data_asset_registry()
     with transaction.atomic():
@@ -86,6 +107,10 @@ def update_context_draft(
         if locked.status != ContextEntity.STATUS_DRAFT:
             raise ContextConflictError("Only a draft ContextEntity can be edited.")
         before = context_content_snapshot(locked)
+        if expected_content_digest is not None and not hmac.compare_digest(
+            str(expected_content_digest), compute_core_audit_digest(before)
+        ):
+            raise ContextContentConflict("The ContextEntity changed after it was read.")
 
         next_type = context_type_key or locked.context_type_key
         next_profile_key = profile_key or locked.profile_key
@@ -125,6 +150,8 @@ def update_context_draft(
             "context_type_key", "profile_key", "schema_version", "schema_digest",
             "metadata", "name", "description", "updated_at",
         ])
+        if relations is not None:
+            _replace_context_relation_rows(locked, relations, actor, registry)
         after = context_content_snapshot(locked)
         if before == after:
             raise ContextServiceError("The ContextEntity update has no effect.")
@@ -136,7 +163,10 @@ def update_context_draft(
             before_content=before,
             after_content=after,
         )
-        return locked
+        return ContextDraftUpdateResult(
+            context=locked,
+            content_digest=compute_core_audit_digest(after),
+        )
 
 
 def transition_context(*, context, actor, action, reason="", registry=None):
@@ -147,6 +177,8 @@ def transition_context(*, context, actor, action, reason="", registry=None):
         role = _require_project_role(locked.project, actor)
         try:
             rule = resolve_context_transition(action, locked.status, role)
+        except LifecycleStateConflict as exc:
+            raise ContextConflictError(str(exc)) from exc
         except LifecyclePolicyError as exc:
             raise ContextPermissionDenied(str(exc)) from exc
         if rule.reason_required and not str(reason or "").strip():
@@ -259,6 +291,42 @@ def remove_context_relation(*, relation, actor):
         before = context_content_snapshot(source)
         locked.delete()
         _append_context_content_change(source, actor, before=before)
+
+
+def _replace_context_relation_rows(source, items, actor, registry):
+    """Replace the complete outgoing set inside the owning draft transaction."""
+    items = tuple(items)
+    keys = {(item.target_context_code, item.relation_type) for item in items}
+    if len(keys) != len(items):
+        raise ContextServiceError("Duplicate Context relations are not allowed.")
+    codes = {item.target_context_code for item in items}
+    targets = {
+        row.context_code: row
+        for row in ContextEntity.objects.select_for_update().filter(
+            project_id=source.project_id, context_code__in=codes
+        ).order_by("pk")
+    }
+    if set(targets) != codes:
+        raise ContextServiceError("A Context relation target is unavailable.")
+    existing = {
+        (row.target_context.context_code, row.relation_type): row
+        for row in source.outgoing_context_relations.select_related("target_context")
+    }
+    source.outgoing_context_relations.exclude(
+        pk__in=[row.pk for key, row in existing.items() if key in keys]
+    ).delete()
+    for item in items:
+        key = (item.target_context_code, item.relation_type)
+        if key in existing:
+            continue  # Retain the pinned rule of an unchanged historical relation.
+        rule = _validate_context_relation_write(
+            source, targets[item.target_context_code], item.relation_type, registry
+        )
+        ContextRelation.objects.create(
+            source_context=source, target_context=targets[item.target_context_code],
+            relation_type=rule.key, relation_rule_version=rule.version,
+            relation_rule_digest=rule.digest, created_by=actor,
+        )
 
 
 def _validate_context_relation_write(

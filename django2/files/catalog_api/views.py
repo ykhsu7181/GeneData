@@ -11,8 +11,10 @@ from rest_framework.exceptions import (
     ParseError,
     PermissionDenied,
     Throttled,
+    UnsupportedMediaType,
 )
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
@@ -20,6 +22,11 @@ from rest_framework.views import APIView
 from files.catalog_api.serializers import (
     AssetProfileFilterSerializer,
     ContextProfileFilterSerializer,
+    ContextListFilterSerializer,
+    ContextDraftUpdateSerializer,
+    ContextTransitionSerializer,
+    ExternalIdentifierCreateSerializer,
+    ExternalIdentifierDeleteSerializer,
     CoreAuditEventOutputSerializer,
     DataAssetDraftUpdateSerializer,
     DataAssetListFilterSerializer,
@@ -40,6 +47,20 @@ from files.catalog_api.serializers import (
     user_by_exact_username,
 )
 from files.models import ProjectMembership
+from files.services.context_query_service import (
+    ContextQueryError, ContextQueryNotFound, available_context_actions,
+    get_context_detail, get_visible_context, query_contexts,
+)
+from files.services.context_service import (
+    ContextServiceError, ContextPermissionDenied, ContextConflictError,
+    ContextContentConflict, ContextRelationCodeInput,
+    update_context_draft, transition_context,
+)
+from files.services.external_identifier_service import (
+    ExternalIdentifierServiceError, ExternalIdentifierConflict,
+    ExternalIdentifierPermissionDenied, add_external_identifier,
+    remove_external_identifier, project_external_identifier,
+)
 from files.services.core_audit_service import compute_core_audit_digest
 from files.services.core_content_snapshot import asset_content_snapshot
 from files.services.data_asset_query_service import (
@@ -106,7 +127,7 @@ class CatalogAPIView(APIView):
                 "Too many requests. Try again later.",
                 status.HTTP_429_TOO_MANY_REQUESTS,
             )
-        if isinstance(exc, ParseError):
+        if isinstance(exc, (ParseError, UnsupportedMediaType)):
             return catalog_error(
                 "validation_error",
                 "Request validation failed.",
@@ -316,6 +337,136 @@ class DataAssetTransitionView(CatalogAuthenticatedAPIView):
             "updated_at": updated.updated_at,
             "published_at": updated.published_at,
         })
+
+
+class ContextListView(CatalogAPIView):
+    def get(self, request):
+        query = ContextListFilterSerializer(data=request.query_params)
+        if not query.is_valid():
+            return validation_error(query.errors)
+        try:
+            page = query_contexts(user=request.user, **query.validated_data)
+        except ContextQueryError as exc:
+            return context_query_error(exc)
+        return Response({
+            "items": page.items, "total": page.total,
+            "limit": page.limit, "offset": page.offset,
+        })
+
+
+class ContextDetailView(CatalogAPIView):
+    def get(self, request, context_code):
+        try:
+            return Response(get_context_detail(context_code=context_code, user=request.user))
+        except ContextQueryError as exc:
+            return context_query_error(exc)
+
+
+class ContextDraftUpdateView(CatalogAPIView):
+    parser_classes = (JSONParser,)
+
+    def patch(self, request, context_code):
+        try:
+            context = get_visible_context(context_code=context_code, user=request.user)
+        except ContextQueryError as exc:
+            return context_query_error(exc)
+        serializer = ContextDraftUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        payload = dict(serializer.validated_data)
+        digest = payload.pop("content_digest")
+        if "relations" in payload:
+            payload["relations"] = tuple(ContextRelationCodeInput(**row) for row in payload["relations"])
+        try:
+            result = update_context_draft(
+                context=context, actor=request.user, expected_content_digest=digest, **payload
+            )
+        except ContextServiceError as exc:
+            return context_service_error(exc)
+        updated = result.context
+        return Response({
+            "context_code": updated.context_code, "status": updated.status,
+            "content_digest": result.content_digest,
+            "updated_at": updated.updated_at,
+        })
+
+
+class ContextTransitionView(CatalogAPIView):
+    parser_classes = (JSONParser,)
+
+    def post(self, request, context_code):
+        try:
+            context = get_visible_context(context_code=context_code, user=request.user)
+        except ContextQueryError as exc:
+            return context_query_error(exc)
+        serializer = ContextTransitionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            updated = transition_context(context=context, actor=request.user, **serializer.validated_data)
+        except ContextServiceError as exc:
+            return context_service_error(exc)
+        return Response({
+            "context_code": updated.context_code, "status": updated.status,
+            "available_actions": available_context_actions(context=updated, user=request.user),
+            "updated_at": updated.updated_at,
+        })
+
+
+class ExternalIdentifierView(CatalogAPIView):
+    """Shared protocol adapter; all target writes remain in the identifier service."""
+    parser_classes = (JSONParser,)
+    target_kind = None
+
+    def resolve_target(self, request, codes):
+        if self.target_kind == "context":
+            return get_visible_context(context_code=codes["context_code"], user=request.user)
+        return get_visible_data_asset(asset_code=codes["asset_code"], user=request.user)
+
+    def post(self, request, **codes):
+        try:
+            target = self.resolve_target(request, codes)
+        except (ContextQueryNotFound, DataAssetQueryNotFound):
+            return not_found()
+        require_authenticated(request)
+        serializer = ExternalIdentifierCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        try:
+            identifier = add_external_identifier(
+                actor=request.user, **{self.target_kind: target},
+                namespace_key=serializer.validated_data["namespace_key"],
+                display_value=serializer.validated_data["value"],
+            )
+        except ExternalIdentifierServiceError as exc:
+            return external_identifier_service_error(exc)
+        return Response(project_external_identifier(identifier), status=status.HTTP_201_CREATED)
+
+    def delete(self, request, identifier_id, **codes):
+        try:
+            target = self.resolve_target(request, codes)
+        except (ContextQueryNotFound, DataAssetQueryNotFound):
+            return not_found()
+        require_authenticated(request)
+        serializer = ExternalIdentifierDeleteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        identifier = target.external_identifiers.filter(pk=identifier_id).first()
+        if identifier is None:
+            return not_found()
+        try:
+            remove_external_identifier(identifier=identifier, actor=request.user)
+        except ExternalIdentifierServiceError as exc:
+            return external_identifier_service_error(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ContextExternalIdentifierView(ExternalIdentifierView):
+    target_kind = "context"
+
+
+class AssetExternalIdentifierView(ExternalIdentifierView):
+    target_kind = "asset"
 
 
 class ProjectListCreateView(CatalogAuthenticatedAPIView):
@@ -591,6 +742,30 @@ def data_asset_service_error(exc):
     if isinstance(exc, DataAssetPermissionDenied):
         return permission_denied()
     return validation_error({"request": ["The requested DataAsset change is invalid."]})
+
+
+def context_query_error(exc):
+    if isinstance(exc, ContextQueryNotFound):
+        return not_found()
+    return validation_error({"query": ["Invalid query parameters."]})
+
+
+def context_service_error(exc):
+    if isinstance(exc, ContextContentConflict):
+        return catalog_error("content_conflict", "The Context changed after it was read.", 409)
+    if isinstance(exc, ContextConflictError):
+        return catalog_error("state_conflict", "The Context conflicts with its current state.", 409)
+    if isinstance(exc, ContextPermissionDenied):
+        return permission_denied()
+    return validation_error({"request": ["The requested Context change is invalid."]})
+
+
+def external_identifier_service_error(exc):
+    if isinstance(exc, ExternalIdentifierPermissionDenied):
+        return permission_denied()
+    if isinstance(exc, ExternalIdentifierConflict):
+        return catalog_error("state_conflict", "The external identifier conflicts with current state.", 409)
+    return validation_error({"request": ["The requested external identifier change is invalid."]})
 
 
 def project_service_error(exc):

@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.validators import RegexValidator
 from rest_framework import serializers
 
-from files.models import CoreAuditEvent, DataAsset, Project, ProjectMembership
+from files.models import ContextEntity, CoreAuditEvent, DataAsset, Project, ProjectMembership
 
 
 project_code_validator = RegexValidator(
@@ -25,6 +25,8 @@ class StrictInputSerializer(serializers.Serializer):
     """Reject unapproved API input instead of silently discarding it."""
 
     def to_internal_value(self, data):
+        if not hasattr(data, "keys"):
+            raise serializers.ValidationError({"non_field_errors": ["Expected an object."]})
         unknown = set(data.keys()) - set(self.fields)
         if unknown:
             raise serializers.ValidationError({
@@ -95,6 +97,50 @@ class DataAssetTransitionSerializer(StrictInputSerializer):
         "submit", "return", "approve", "withdraw_approval", "release", "archive"
     ))
     reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ContextListFilterSerializer(StrictInputSerializer):
+    project_code = serializers.CharField(max_length=100)
+    context_type_key = serializers.CharField(required=False, default="", max_length=100)
+    profile_key = serializers.CharField(required=False, default="", max_length=100)
+    context_code = serializers.CharField(required=False, default="", max_length=100)
+    status = serializers.ChoiceField(
+        required=False, default="", choices=[("", "All"), *ContextEntity.STATUS_CHOICES]
+    )
+    limit = serializers.IntegerField(required=False, default=50, min_value=1, max_value=200)
+    offset = serializers.IntegerField(required=False, default=0, min_value=0)
+
+
+class ContextRelationInputSerializer(StrictInputSerializer):
+    target_context_code = serializers.CharField(max_length=100)
+    relation_type = serializers.CharField(max_length=100)
+
+
+class ContextDraftUpdateSerializer(StrictInputSerializer):
+    content_digest = serializers.RegexField(regex=r"^[0-9a-f]{64}$")
+    name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    description = serializers.CharField(required=False, allow_blank=True)
+    metadata = serializers.JSONField(required=False)
+    relations = ContextRelationInputSerializer(required=False, many=True)
+
+    def validate(self, attrs):
+        if set(attrs) == {"content_digest"}:
+            raise serializers.ValidationError("At least one draft field is required.")
+        return attrs
+
+
+class ContextTransitionSerializer(StrictInputSerializer):
+    action = serializers.ChoiceField(choices=("activate", "archive"))
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ExternalIdentifierCreateSerializer(StrictInputSerializer):
+    namespace_key = serializers.CharField(max_length=100)
+    value = serializers.CharField(max_length=255)
+
+
+class ExternalIdentifierDeleteSerializer(StrictInputSerializer):
+    pass
 
 
 class AssetProfileFilterSerializer(serializers.Serializer):

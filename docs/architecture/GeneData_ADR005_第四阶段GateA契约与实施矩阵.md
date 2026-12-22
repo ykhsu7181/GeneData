@@ -2,7 +2,7 @@
 title: GeneData ADR-005 第四阶段 Gate A 契约与实施矩阵
 status: active
 owner: 徐杨珂
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-22
 supersedes: null
 ---
 
@@ -12,7 +12,7 @@ supersedes: null
 
 本文落实已批准的第四阶段 Gate A，只固定正式 API、授权、字段投影、并发、错误、前端复用和后续实现去向。基线为 commit `2dc17ee942b4b6ee5c1ba651a378cc05f69aef10`。
 
-当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry、Project API 和第二批 DataAsset 核心 API；Context/Identifier、文件/JBrowse/Review 仍未实现。第二批已提交推送（`1b06202`），普通 CI #65 成功，详见 [交付状态](../audits/GeneData_ADR005_第四阶段GateB第二批交付状态_20261218.md)。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
+当前事实：Gate B 已由 [独立批准记录](../audits/GeneData_ADR005_第四阶段GateB批准记录_20261208.md)正式授权，`/gd/api/catalog/` 已注册第一批 Session、Registry、Project API 和第二批 DataAsset 核心 API；第三批 Context/ExternalIdentifier 共 8 个端点已在工作区实现，修复后本地[复评通过](../audits/GeneData_ADR005_第四阶段GateB第三批Context与外部编号修复复评_20261222.md)，尚未提交推送或运行远程 CI；文件/JBrowse/Review 共 4 个端点仍未实现。第二批已提交推送（`1b06202`），普通 CI #65 成功，详见 [交付状态](../audits/GeneData_ADR005_第四阶段GateB第二批交付状态_20261218.md)。本文本身不授权 Gate C；页面、model、migration、开发或生产数据库仍未获授权。
 
 机器可校验的端点清单位于 [`docs/contracts/GeneData_catalog_api_v1.json`](../contracts/GeneData_catalog_api_v1.json)。JSON 中逐端点 `implemented` 是当前实现事实；不能由 Gate B 获批推断所有端点已完成。
 
@@ -134,7 +134,7 @@ supersedes: null
 | Asset/Context 外部编号 | `external_identifier_service` | 已存在 | 不返回 `normalized_value`，删除前重验目标及生命周期 |
 | 文件内容 | `data_asset_access_service` | 已存在 | 逐文件重新授权；只通过受控响应，不返回路径 |
 | JBrowse 状态/配置 | `jbrowse_asset_config_service` | 已存在 | URI 只指向受控文件入口；失败只返回安全原因码 |
-| Context 列表/详情 | `context_query_service` | Gate B 新增 | 一个只读模块；不提供匿名全局 Context 目录 |
+| Context 列表/详情 | `context_query_service` | 第三批已新增 | 一个只读模块；不提供匿名全局 Context 目录 |
 | Context draft/关系/生命周期 | `context_service` | 扩展或已存在 | 摘要比较在锁内；不得绕过 Profile 和引用检查 |
 
 Gate B 只能新增 `project_query_service.py` 和 `context_query_service.py` 两个已识别的只读缺口；其他能力必须扩展表中 owning service。若实际需要新的核心 service、稳定模型或授权事实，应停止并重新评审。
@@ -158,6 +158,15 @@ draft PATCH 不接受文件成员、`project_code`、状态、创建者、Profil
 ### 6.4 Context
 
 Context 目录必须有当前用户可访问的 `project_code`，匿名没有全局列表。详情只对所属 Project 成员开放。draft PATCH 不接受 Project、状态、创建者或 Profile 固化字段；关系使用 `target_context_code` 和 `relation_type`。外部编号输入使用 namespace key 与用户显示值，标准化值只在 service 内使用。
+
+第三批实施补充：
+
+- Context 草稿 `relations` 是完整替换的出向关系集合；省略表示不改，空数组表示清空。全部修改在同一事务中验证并只生成一条内容变更审计；不允许跨 Project、重复关系或不可用目标。
+- 未变化的关系保留原 Registry 版本；新增关系使用当前 Registry 规则，继续执行既有 Profile、基数及防环校验。
+- 外部编号 POST/DELETE 不新增摘要参数；复用目标锁、draft 限制和权限复核。其修改会改变下一次草稿摘要，旧草稿 PATCH 返回 `409 content_conflict`。
+- 编号删除必须同时匹配 URL 对象及编号 ID；目标不可见或编号不属于该目标均返回 `404`。冻结对象沿用既有 identifier service 的编辑拒绝语义（`403`），编号重复或并发删除冲突返回安全 `409`。
+- 创建编号返回的 `resolver_url` 使用固定 Namespace 版本和 URL 编码，仅允许无凭据的 HTTPS 链接；不可解析或不安全时为 `null`，不访问外部网络。
+- 本批写入口仅接受 JSON；非对象、未知字段和非法请求格式均返回安全校验错误。
 
 ### 6.5 文件和 JBrowse
 
@@ -191,13 +200,13 @@ Context 目录必须有当前用户可访问的 `project_code`，匿名没有全
 3. JSON 投影不包含禁止字段；
 4. draft PATCH 强制要求 `content_digest`；
 5. 摘要算法确定，内容变化必然改变摘要；
-6. 第一批 15 个 Session、Registry、Project 端点和第二批 4 个 DataAsset 核心端点标记为已实现并可解析，其余 12 个端点仍不可解析；
-7. `project_query_service` 已成为现有唯一 Project 读取边界，计划新增的读取 service 只剩 `context_query_service`。
+6. 前两批 19 个端点及第三批 8 个 Context/ExternalIdentifier 端点标记为已实现并可解析；剩余文件内容、JBrowse 状态/配置、审核队列共 4 个端点仍不可解析；
+7. `project_query_service` 与 `context_query_service` 均已实现，Gate B 不再存在计划新增的 query service 缺口。
 
 现有 `test_data_asset_access_service`、`test_data_asset_query_service`、`test_project_service`、`test_context_write_service` 和 `test_data_asset_concurrency` 继续作为 service 边界证据。Gate A 不重复这些业务测试。
 
-上述临时断言已在第一、二批实现中替换为逐端点实现状态、路由解析、Session/CSRF、权限投影、内容摘要并发保护、错误映射和查询测试；未实现端点继续保持不可解析断言。
+上述临时断言已在第一至三批实现中替换为逐端点实现状态、路由解析、Session/CSRF、权限投影、内容摘要并发保护、错误映射和查询测试；未实现端点继续保持不可解析断言。
 
 ## 9. Gate A 完成与后续审批
 
-Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；第一、二批均已完成独立提交推送和普通 CI，下一批为 Context/ExternalIdentifier。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。
+Gate A 完成需要：机器契约和本文一致、契约测试通过、独立评审确认无未决安全语义，并由用户另行批准 Gate B。以上条件已满足，Gate B 已获独立批准；第一、二批均已完成独立提交推送和普通 CI；第三批 Context/ExternalIdentifier 已本地实现，验证与自评见 [第三批实施记录](../audits/GeneData_ADR005_第四阶段GateB第三批Context与外部编号实施记录_20261221.md)，并在修复并发问题后[复评通过](../audits/GeneData_ADR005_第四阶段GateB第三批Context与外部编号修复复评_20261222.md)，尚未提交、推送或运行远程 CI。这不代表其余正式 API、前端页面、migration、数据库或生产部署已经完成。

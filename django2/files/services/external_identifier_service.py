@@ -1,5 +1,7 @@
 """ADR-005 write boundary for controlled external identifiers."""
 
+from urllib.parse import quote, urlsplit
+
 from django.db import IntegrityError, transaction
 
 from files.models import ContextEntity, DataAsset, ExternalIdentifier, Project
@@ -22,6 +24,29 @@ class ExternalIdentifierPermissionDenied(ExternalIdentifierServiceError):
 
 class ExternalIdentifierConflict(ExternalIdentifierServiceError):
     pass
+
+
+def project_external_identifier(identifier, *, registry=None):
+    """Safe response using the identifier's pinned Namespace, never its normalized value."""
+    registry = registry or load_data_asset_registry()
+    resolver_url = None
+    try:
+        namespace = registry.resolve_exact_namespace(
+            identifier.namespace_key, identifier.namespace_version, identifier.namespace_digest
+        )
+        candidate = namespace.resolver_url_template.replace(
+            "{value}", quote(identifier.display_value, safe="")
+        )
+        parsed = urlsplit(candidate)
+        if parsed.scheme == "https" and parsed.netloc and not parsed.username and not parsed.password:
+            resolver_url = candidate
+    except (DataAssetRegistryError, ValueError):
+        pass  # Unknown historical resolver must not expose an unsafe link.
+    return {
+        "identifier_id": identifier.pk, "namespace_key": identifier.namespace_key,
+        "display_value": identifier.display_value, "resolver_url": resolver_url,
+        "created_at": identifier.created_at,
+    }
 
 
 def add_external_identifier(
@@ -95,7 +120,9 @@ def remove_external_identifier(*, identifier, actor):
         locked_target = _lock_target(target_kind, target)
         locked = ExternalIdentifier.objects.select_for_update().select_related(
             "project", "asset", "context"
-        ).get(pk=identifier.pk)
+        ).filter(pk=identifier.pk).first()
+        if locked is None:
+            raise ExternalIdentifierConflict("The external identifier no longer exists.")
         locked_kind, locked_target_from_row, locked_project = _resolve_target(
             project=locked.project, asset=locked.asset, context=locked.context
         )
